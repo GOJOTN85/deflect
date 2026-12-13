@@ -94,6 +94,59 @@ const boss = await ev(`(()=>{
 })()`);
 check('bash chips the boss for 1, no one-shot', boss.before-boss.after===1, JSON.stringify(boss));
 
+/* ---- enemy facing: shield-bearings are measured FROM the core, outward ----
+   Regression: the first cut of the enemy AI compared the shield angle against
+   the inward direction (enemy → core) instead of the outward bearing, which
+   inverted every "smart" decision — shooters fired exactly when covered and
+   held fire exactly when the arc was elsewhere. */
+await ev(`(()=>{
+  const g=window.__deflect.game; const cx=g.cx, cy=g.cy;
+  g.enemies.length=0; g.bullets.length=0;
+  g.angle=0; g.targetAngle=0; g.bashCd=0;
+  g.boss=null;
+  // hold the sim in a plain playing state: the checks above may have left it
+  // dead or on the clear screen, where nothing updates
+  g.mode='playing'; g.hearts=5; g.clearTimer=-1; g.waveStates=[]; g.bossKilled=false;
+  g.spawnEnemy('shooter');
+  const e=g.enemies[g.enemies.length-1];
+  const d=g.shieldR+46;
+  e.x=cx+d; e.y=cy; e.slot=0; e.standoff=d;
+  e.state='hold'; e.smart=true; e.fireCd=0; e.hold=0; e.blocked=0; e.volley=0;
+  return 1;
+})()`);
+await sleep(420);
+const coveredShot = await ev(`(()=>{
+  const g=window.__deflect.game;
+  const e=g.enemies.find(x=>!x.dead);
+  return {bearing:+(Math.atan2(e.y-g.cy,e.x-g.cx)).toFixed(2), held:e?+(e.hold||0).toFixed(2):null,
+          hostile:g.bullets.filter(b=>b.hostile).length, mode:g.mode, angle:+g.angle.toFixed(2)};
+})()`);
+check('a covered shooter holds fire instead of feeding the shield',
+  coveredShot.held>0.15 && coveredShot.hostile===0, JSON.stringify(coveredShot));
+
+await ev(`(()=>{ const g=window.__deflect.game; g.angle=Math.PI; g.targetAngle=Math.PI; return 1; })()`);
+await sleep(420);
+const openShot = await ev(`(()=>{
+  const g=window.__deflect.game;
+  const e=g.enemies.find(x=>!x.dead);
+  return {hostile:g.bullets.filter(b=>b.hostile).length, mode:g.mode, angle:+g.angle.toFixed(2),
+          state:e?e.state:null, fireCd:e?+e.fireCd.toFixed(2):null, volley:e?+e.volley.toFixed(2):null};
+})()`);
+check('the same shooter fires once the arc looks away', openShot.hostile>0, JSON.stringify(openShot));
+
+await ev(`(()=>{ const g=window.__deflect.game; g.angle=0; g.targetAngle=0; return 1; })()`);
+await sleep(1900);
+const flanked = await ev(`(()=>{
+  const g=window.__deflect.game;
+  const e=g.enemies.find(x=>!x.dead);
+  if(!e) return {dead:true};
+  const bearing=Math.atan2(e.y-g.cy,e.x-g.cx);
+  let d=e.slot-bearing; while(d>Math.PI)d-=Math.PI*2; while(d<-Math.PI)d+=Math.PI*2;
+  return {slot:+e.slot.toFixed(2), swing:+Math.abs(d).toFixed(2), mode:g.mode, blocked:+e.blocked.toFixed(2)};
+})()`);
+check('a shooter pinned behind the shield swings round to the other side',
+  flanked.dead===true || flanked.swing>1.8, JSON.stringify(flanked));
+
 console.log('\nPASS '+pass.length+'   FAIL '+fail.length);
 for (const p of pass) console.log('  ✓ '+p);
 for (const f of fail) console.log('  ✗ '+f);

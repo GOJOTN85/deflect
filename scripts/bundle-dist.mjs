@@ -1,8 +1,10 @@
 /**
  * Produces two "just play it" artefacts from the portable build:
  *
- *   1. deflect-1.1.html — one self-contained file, CSS and JS inlined.
- *   2. Deflect-1.1-play.zip — a flat archive: index.html at the very top level.
+ *   1. deflect-<version>.html — one self-contained file, CSS and JS inlined.
+ *   2. Deflect-<version>-play.zip — a flat archive: index.html at the top level.
+ *
+ * The version comes from package.json, so bumping it there renames both.
  *
  * Both work by double-clicking: no server, no build step, no folder hunting.
  */
@@ -10,6 +12,9 @@ import { readFileSync, writeFileSync, mkdirSync, copyFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 
 const ROOT = new URL('..', import.meta.url).pathname;
+const VERSION = JSON.parse(readFileSync('package.json', 'utf8')).version.replace(/\.0$/, '');
+const SINGLE = `release/deflect-${VERSION}.html`;
+const ZIP = `release/Deflect-${VERSION}-play.zip`;
 process.chdir(ROOT);
 
 const html = readFileSync('dist-portable/index.html', 'utf8');
@@ -32,7 +37,7 @@ if (/src="\.\/assets\/game\.js"/.test(single)) throw new Error('script tag survi
 if (!/<\/body>/.test(single)) throw new Error('no body close tag to anchor the inline script');
 if (/href="\.\/favicon/.test(single)) throw new Error('icon still points at an external file');
 
-writeFileSync('release/deflect-1.1.html', single);
+writeFileSync(SINGLE, single);
 
 // Flat playable folder: index.html sits at the archive root.
 const flat = '.tmp/play';
@@ -42,8 +47,8 @@ writeFileSync(`${flat}/index.html`, html);
 copyFileSync('dist-portable/assets/game.js', `${flat}/assets/game.js`);
 copyFileSync('dist-portable/assets/style.css', `${flat}/assets/style.css`);
 copyFileSync('dist-portable/favicon.svg', `${flat}/favicon.svg`);
-execFileSync('rm', ['-f', 'release/Deflect-1.1-play.zip']);
-execFileSync('zip', ['-q', '-r', '-9', '../../release/Deflect-1.1-play.zip', '.'], { cwd: flat });
+execFileSync('rm', ['-f', ZIP]);
+execFileSync('zip', ['-q', '-r', '-9', `${ROOT}${ZIP}`, '.'], { cwd: flat });
 
-console.log('✓ release/deflect-1.1.html');
-console.log('✓ release/Deflect-1.1-play.zip (flat)');
+console.log(`✓ ${SINGLE}`);
+console.log(`✓ ${ZIP} (flat)`);

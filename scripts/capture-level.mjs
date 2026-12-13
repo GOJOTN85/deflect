@@ -94,8 +94,10 @@ const clickButton = async (id) => {
 const BOT = `(() => {
   if (window.__botOn) return true;
   window.__botOn = true;
-  const DANGER = { charger: 4.5, drifter: 2.6, shooter: 1.0, spinner: 1.3, tank: 1.8, boss: 0.8 };
+  const DANGER = { charger: 4.5, drifter: 2.6, shooter: 1.0, spinner: 1.3, tank: 1.8, lancer: 3.0, splitter: 2.2, boss: 0.8 };
   const AIM_BLEND = 0.66;
+  const LAG = ${Number(process.env.REACT ?? 0)};
+  let lastAim = 0;
 
   const gap = (a, b) => {
     let d = a - b;
@@ -107,6 +109,10 @@ const BOT = `(() => {
   window.__botAim = function () {
     const g = window.__deflect && window.__deflect.game;
     if (!g || g.mode !== 'playing') return;
+    // human-ish mode: REACT ms between decisions. Perfect 60 Hz geometry makes
+    // any build look easy, so difficulty is measured with a real reaction budget.
+    if (LAG && performance.now() - lastAim < LAG) return;
+    lastAim = performance.now();
     const cx = g.cx, cy = g.cy, R = g.R, shieldR = g.shieldR;
     const span = g.effects && g.effects.has && g.effects.has('wide') ? 1.92 : 1.16;
     const enemies = g.enemies.filter((e) => !e.dead);

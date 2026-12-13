@@ -195,7 +195,7 @@ try {
   await cdp.eval(`document.getElementById('btn-help').click()`);
   await sleep(400);
   const help = await cdp.eval(`document.querySelectorAll('.help-item').length`);
-  check('how-to-play renders its steps', help === 5, `n=${help}`);
+  check('how-to-play renders its steps', help === 6, `n=${help}`);
   await cdp.shot('03-help');
 
   // ---- start playing ----

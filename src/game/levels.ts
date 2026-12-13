@@ -1,6 +1,8 @@
 import { mulberry32 } from './util';
 
-export type EnemyKind = 'drifter' | 'shooter' | 'charger' | 'spinner' | 'tank' | 'boss';
+export type EnemyKind =
+  | 'drifter' | 'shooter' | 'charger' | 'spinner' | 'tank'
+  | 'lancer' | 'splitter' | 'boss';
 
 export interface Biome {
   name: string;
@@ -108,6 +110,8 @@ const WEIGHT: Record<EnemyKind, number> = {
   charger: 2,
   spinner: 2,
   tank: 1,
+  lancer: 3,
+  splitter: 3,
   boss: 0,
 };
 
@@ -135,7 +139,12 @@ export function buildLevel(idx: number): LevelDef {
     waves.push({ delay: 1.1, type: 'boss', count: 1, gap: 0 });
     const adds = 2 + Math.floor(i / 15);
     for (let k = 0; k < adds; k++) {
-      waves.push({ delay: 9 + k * 6.5, type: 'drifter', count: 2, gap: 0.6 });
+      // escorts escalate from lone drifters to ranged support: something to
+      // shoot at while the boss controls the space
+      const kind: EnemyKind = i >= 30 && k % 3 === 2 ? 'lancer'
+        : i >= 20 && k % 2 === 1 ? 'shooter'
+          : 'drifter';
+      waves.push({ delay: 9 + k * 6.5, type: kind, count: kind === 'drifter' ? 2 : 1, gap: 0.7 });
     }
     return {
       index: i,
@@ -153,7 +162,7 @@ export function buildLevel(idx: number): LevelDef {
   // Every level opens with the loop the whole game is built on: a couple of
   // targets that can only die to deflected fire, and the shooters that supply
   // that fire. Without this, early levels have no ammo at all.
-  let remaining = Math.min(34, 6 + Math.round(i * 0.85));
+  let remaining = Math.min(42, 6 + Math.round(i * 1.02));
   waves.push({ delay: 1.0, type: 'drifter', count: 2, gap: 0.9 });
   remaining -= 2;
   waves.push({ delay: 3.1, type: 'shooter', count: 2, gap: 1.1 });
@@ -161,14 +170,16 @@ export function buildLevel(idx: number): LevelDef {
 
   const avail: EnemyKind[] = ['drifter', 'shooter'];
   if (i >= 5) avail.push('charger');
+  if (i >= 7) avail.push('lancer');
   if (i >= 9) avail.push('spinner');
+  if (i >= 11) avail.push('splitter');
   if (i >= 16) avail.push('tank');
 
   let drifters = 2;
   let t = 6.4;
   let guard = 0;
 
-  while (remaining > 0 && guard++ < 20) {
+  while (remaining > 0 && guard++ < 24) {
     // drifters cannot be killed without ammo, so keep them a minority
     const pool = drifters > Math.ceil(remaining * 0.45)
       ? avail.filter((k) => k !== 'drifter')
@@ -177,16 +188,24 @@ export function buildLevel(idx: number): LevelDef {
 
     let count: number;
     if (kind === 'drifter') count = 2 + Math.floor(r() * 2);
-    else if (kind === 'tank') count = 1;
+    else if (kind === 'tank' || kind === 'lancer') count = 1;
     else if (kind === 'charger') count = 1 + Math.floor(r() * 2);
     else count = 1 + Math.floor(r() * 2);
     count = Math.min(count, remaining);
 
-    const gap = (kind === 'drifter' ? 0.5 : kind === 'tank' ? 1.7 : 0.9) * (1 - difficulty * 0.32);
+    const base = kind === 'drifter' ? 0.5 : kind === 'tank' ? 1.7 : kind === 'lancer' ? 1.2 : 0.9;
+    const gap = base * (1 - difficulty * 0.45);
     waves.push({ delay: t, type: kind, count, gap });
     if (kind === 'drifter') drifters += count;
     remaining -= count;
-    t += (kind === 'drifter' ? 1.9 : 2.4) + r() * 1.2;
+    t += (kind === 'drifter' ? 1.7 : 2.1) + r() * 1.0;
+
+    // a pair of mutually-supporting shooters arrives as one beat
+    if (i >= 13 && r() < 0.3 && remaining >= 2) {
+      waves.push({ delay: t, type: i >= 22 && r() < 0.4 ? 'spinner' : 'shooter', count: 2, gap: 0.35 });
+      remaining -= 2;
+      t += 2.6 + r();
+    }
   }
 
   return {

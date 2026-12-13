@@ -53,6 +53,8 @@ interface Bullet {
   dmg: number;
   life: number;
   pierce: number;
+  /** radians per second the flight path bends; 0 = straight */
+  curve: number;
   trail: number[];
   spin: number;
 }
@@ -79,7 +81,28 @@ interface Enemy {
   bossMode: number;
   bossCd: number;
   bossEnraged: boolean;
+  bossPhase: number;
   parryCd: number;
+
+  /* --- tactical layer --- */
+  /** angle around the core this enemy wants to own, so the pack encircles */
+  slot: number;
+  /** seconds its firing line has been covered by the shield */
+  blocked: number;
+  /** seconds it has been waiting for an opening to fire */
+  hold: number;
+  /** does it wait for the player to look away, or fire on the clock? */
+  smart: boolean;
+  /** reposition cooldown after a flank */
+  flankCd: number;
+  /** lancer charge-up, 0..1 */
+  aim: number;
+  /** charger aborts used on feints */
+  feints: number;
+  /** telegraphed squad volley countdown */
+  volley: number;
+  /** phase offset for drift/jink so a pack never moves in lockstep */
+  seed: number;
 }
 
 interface Pickup {
@@ -110,6 +133,15 @@ const BASH_ARC = 0.42;       // extra half-angle the bash sweeps beyond the shie
 const BASH_REACH = 0.26;     // reach beyond the shield, as a fraction of R
 const BASH_DMG = 2;
 const BASH_CHARGE = 0.1;
+const INVULN = 1.15;         // base grace after a hit, shrinks with difficulty
+
+// enemy intelligence
+const GOLDEN = 2.399963;     // slot spread: consecutive spawns never share a side
+const FLANK_HOLD = 0.85;     // seconds pinned before a shooter repositions
+const HOLD_FIRE_MAX = 2.1;   // a waiting enemy gives up and fires anyway
+const LANCER_AIM = 0.95;     // telegraph before the piercing shot
+const VOLLEY_TELEGRAPH = 0.55;
+const VOLLEY_MIN_GAP = 1.9;  // radians between volley partners
 
 const POWER_COLOR: Record<PowerId, string> = {
   wide: '#67e8f9',
@@ -195,6 +227,10 @@ export class Game {
   slowVisual = 0;
   drift = 0;
 
+  // squad brain
+  private slotCursor = 0;
+  private volleyCd = 5.5;
+
   onClear: (r: LevelResult) => void = () => {};
   onDead: (r: LevelResult) => void = () => {};
 
@@ -259,6 +295,8 @@ export class Game {
     this.pickups = [];
     this.effects.clear();
     this.boss = null;
+    this.slotCursor = 0;
+    this.volleyCd = 5.5;
     this.timeScale = 1;
     this.damageFlash = 0;
     this.shieldFlash = 0;
@@ -430,6 +468,9 @@ export class Game {
 
   private makeEnemy(kind: EnemyKind, x: number, y: number): Enemy {
     const d = this.level!.difficulty;
+    // golden-angle slots: every new arrival owns a different sector, so the
+    // pack surrounds the core instead of queueing up on one side
+    const slot = this.slotCursor++ * GOLDEN + rand(-0.16, 0.16);
     const base: Enemy = {
       kind, x, y, vx: 0, vy: 0, r: 14, hp: 1, maxHp: 1,
       ang: Math.atan2(y - this.cy, x - this.cx),
@@ -437,7 +478,13 @@ export class Game {
       fireCd: 1.2, flash: 0, t: 0, rot: 0,
       state: 'enter', stateT: 0, dead: false,
       dashVX: 0, dashVY: 0,
-      bossAng: 0, bossMode: 0, bossCd: 1.5, bossEnraged: false, parryCd: 0,
+      bossAng: 0, bossMode: 0, bossCd: 1.5, bossEnraged: false, bossPhase: 0,
+      parryCd: 0,
+      slot,
+      blocked: 0, hold: 0,
+      smart: Math.random() < 0.25 + d * 0.6,
+      flankCd: 0, aim: 0, feints: 0, volley: 0,
+      seed: rand(0, TAU),
     };
 
     switch (kind) {
@@ -445,11 +492,12 @@ export class Game {
         base.r = this.R * 0.08;
         base.hp = base.maxHp = 1;
         base.standoff = 0;
+        base.smart = false;
         break;
       case 'shooter':
         base.r = this.R * 0.085;
         base.hp = base.maxHp = 1;
-        base.standoff = this.R * 0.73;
+        base.standoff = this.R * (0.76 - d * 0.08);
         base.fireCd = 1.9 - d * 0.8;
         break;
       case 'charger':
@@ -457,6 +505,7 @@ export class Game {
         base.hp = base.maxHp = 2;
         base.standoff = this.R * 0.86;
         base.fireCd = 1.1;
+        base.smart = true;
         break;
       case 'spinner':
         base.r = this.R * 0.098;
@@ -467,8 +516,24 @@ export class Game {
       case 'tank':
         base.r = this.R * 0.135;
         base.hp = base.maxHp = 3;
-        base.standoff = this.R * 0.58;
+        base.standoff = this.R * (0.62 - d * 0.05);
         base.fireCd = 2.6 - d * 0.6;
+        base.smart = true;
+        break;
+      case 'lancer':
+        // sits far out and paints you before it fires: the answer is to read
+        // the beam and either bat the bolt back or bash it away
+        base.r = this.R * 0.078;
+        base.hp = base.maxHp = 2;
+        base.standoff = this.R * 0.97;
+        base.fireCd = 2.9 - d * 1.0;
+        base.smart = true;
+        break;
+      case 'splitter':
+        base.r = this.R * 0.1;
+        base.hp = base.maxHp = 2;
+        base.standoff = this.R * 0.6;
+        base.fireCd = 2.5 - d * 0.6;
         break;
       case 'boss': {
         base.r = this.R * 0.155;
@@ -476,17 +541,18 @@ export class Game {
         base.standoff = this.R * 0.78;
         base.bossAng = -Math.PI / 2;
         base.fireCd = 1.4;
+        base.smart = true;
         break;
       }
     }
     return base;
   }
 
-  private spawnEnemy(kind: EnemyKind) {
+  private spawnEnemy(kind: EnemyKind, at?: { x: number; y: number }) {
     const a = rand(0, TAU);
     const rr = this.R * (kind === 'boss' ? 0.78 : 1.16);
-    const x = this.cx + Math.cos(a) * rr;
-    const y = this.cy + Math.sin(a) * rr;
+    const x = at ? at.x : this.cx + Math.cos(a) * rr;
+    const y = at ? at.y : this.cy + Math.sin(a) * rr;
     const e = this.makeEnemy(kind, x, y);
     if (kind === 'boss') {
       this.boss = e;
@@ -503,8 +569,95 @@ export class Game {
     this.enemies.push(e);
   }
 
+  /** is this bearing already walled off by a shield arc? */
+  private shieldCovers(a: number): boolean {
+    const half = (this.effects.has('wide') ? WIDE_SPAN : BASE_SPAN) / 2;
+    if (Math.abs(angleDiff(a, this.angle)) < half) return true;
+    if (this.effects.has('twin') && Math.abs(angleDiff(a, this.angle + Math.PI)) < half) return true;
+    return false;
+  }
+
+  /** kinds that shoot down the radius, and so care where the shield is */
+  private static shoots(e: Enemy): boolean {
+    return e.kind === 'shooter' || e.kind === 'spinner' || e.kind === 'tank' || e.kind === 'lancer';
+  }
+
+  /**
+   * Hold formation: slide around the ring toward the sector this enemy owns and
+   * settle at its own standoff radius. This is what makes a pack *surround*
+   * instead of piling up in one place — and it means the shield can only ever
+   * answer one side of the arena.
+   */
+  private holdPosition(e: Enemy, dt: number, speedBoost: number) {
+    const pr = Math.hypot(e.x - this.cx, e.y - this.cy) || 1;
+    let pa = Math.atan2(e.y - this.cy, e.x - this.cx);
+    const swing = (e.kind === 'spinner' ? 0.55 : e.kind === 'lancer' ? 0.7 : 0.95) * speedBoost;
+    pa += clamp(angleDiff(e.slot, pa), -1, 1) * Math.min(1, dt * swing);
+    const rr = pr + (e.standoff - pr) * Math.min(1, dt * 2.6);
+    e.x = this.cx + Math.cos(pa) * rr;
+    e.y = this.cy + Math.sin(pa) * rr;
+  }
+
+  /** pinned too long: swing round to the side the shield isn't covering */
+  private flank(e: Enemy) {
+    const here = Math.atan2(e.y - this.cy, e.x - this.cx);
+    e.slot = here + Math.PI + rand(-0.45, 0.45);
+    e.blocked = 0;
+    e.hold = 0;
+    e.flankCd = 2.2 + rand(0, 0.9);
+    this.particles.burst(e.x, e.y, 7, {
+      color: [this.level!.biome.accent, '#ffffff'], speed: 110, life: 0.35, size: 2.2,
+    });
+  }
+
+  /**
+   * Squad coordination: every few seconds two enemies on opposite sides of the
+   * core telegraph together and fire on the same frame. One shield arc cannot
+   * cover both, so the answer is to sweep between them as the bolts close —
+   * the deflect chain the whole game is built on, at a moment you must create.
+   */
+  private updateVolleys(dt: number) {
+    const d = this.level!.difficulty;
+    let pending = false;
+    for (const e of this.enemies) {
+      if (e.volley <= 0) continue;
+      e.volley -= dt;
+      if (e.volley <= 0) {
+        this.enemyFire(e);
+        e.fireCd = Math.max(e.fireCd, 0.55);
+        e.hold = 0;
+      } else pending = true;
+    }
+    if (pending) return;
+
+    this.volleyCd -= dt;
+    if (this.volleyCd > 0) return;
+    if (d < 0.12 || this.enemies.length < 2) { this.volleyCd = 1.5; return; }
+
+    const pool = this.enemies.filter(
+      (e) => !e.dead && e.state === 'hold' && e.volley <= 0 && Game.shoots(e) && e.kind !== 'lancer',
+    );
+    if (pool.length < 2) { this.volleyCd = 1.1; return; }
+
+    const a0 = Math.atan2(pool[0].y - this.cy, pool[0].x - this.cx);
+    const partner = pool.find(
+      (e) => e !== pool[0] && Math.abs(angleDiff(Math.atan2(e.y - this.cy, e.x - this.cx), a0)) > VOLLEY_MIN_GAP,
+    );
+    pool[0].volley = VOLLEY_TELEGRAPH;
+    if (partner) {
+      partner.volley = VOLLEY_TELEGRAPH;
+      this.volleyCd = 6.4 - d * 3.4;
+    } else {
+      this.volleyCd = 2.2;
+    }
+  }
+
   private updateEnemies(dt: number) {
-    const speedBoost = 1 + this.level!.difficulty * 0.55;
+    const lv = this.level!;
+    const d = lv.difficulty;
+    const speedBoost = 1 + d * 0.55;
+
+    this.updateVolleys(dt);
 
     for (const e of this.enemies) {
       if (e.dead) continue;
@@ -512,59 +665,98 @@ export class Game {
       e.rot += dt * (e.kind === 'spinner' ? 2.2 : 0.7);
       if (e.flash > 0) e.flash = Math.max(0, e.flash - dt * 5);
       if (e.parryCd > 0) e.parryCd = Math.max(0, e.parryCd - dt);
+      if (e.flankCd > 0) e.flankCd = Math.max(0, e.flankCd - dt);
 
       const dx = this.cx - e.x;
       const dy = this.cy - e.y;
-      const d = Math.hypot(dx, dy) || 1;
+      const d0 = Math.hypot(dx, dy) || 1;
+      const toCore = Math.atan2(dy, dx);
 
-      this.tryParry(e, d);
+      this.tryParry(e, d0);
 
       if (e.kind === 'boss') {
         this.updateBoss(e, dt, speedBoost);
         continue;
       }
 
-      if (e.kind === 'drifter') {
-        // a steady inward approach: slow enough to read, fast enough to push
-        const spd = 42 * speedBoost;
-        e.x += (dx / d) * spd * dt;
-        e.y += (dy / d) * spd * dt;
-      } else if (e.state === 'enter') {
-        const spd = (e.kind === 'tank' ? 34 : e.kind === 'charger' ? 66 : 88) * speedBoost;
-        e.x += (dx / d) * spd * dt;
-        e.y += (dy / d) * spd * dt;
-        if (d <= e.standoff + 4) e.state = 'hold';
-      } else if (e.state === 'hold') {
-        // slow tangential drift so groups don't stack
-        const tang = e.ang + Math.PI / 2;
-        const drift = e.kind === 'spinner' ? 26 : 13;
-        e.x += Math.cos(tang) * drift * dt;
-        e.y += Math.sin(tang) * drift * dt;
-        // keep the standoff
-        const cur = Math.hypot(this.cx - e.x, this.cy - e.y) || 1;
-        const err = (cur - e.standoff) / cur;
-        e.x += (this.cx - e.x) * err * Math.min(1, dt * 2.4);
-        e.y += (this.cy - e.y) * err * Math.min(1, dt * 2.4);
+      /** bearing of the enemy as seen from the core: the direction its shots arrive from */
+      const bearing = Math.atan2(e.y - this.cy, e.x - this.cx);
+      const covered = this.shieldCovers(bearing);
 
-        e.fireCd -= dt;
-        if (e.fireCd <= 0 && (e.kind === 'shooter' || e.kind === 'spinner' || e.kind === 'tank')) {
-          this.enemyFire(e);
+      if (e.kind === 'drifter') {
+        // shy while you're pointing at it, bold the moment you look away, plus a
+        // jink so a group never arrives as a single clean wall
+        const spd = (covered ? 24 : 64) * speedBoost;
+        const jink = Math.sin(e.t * 3.4 + e.seed) * (covered ? 42 : 15);
+        e.x += (Math.cos(toCore) * spd - Math.sin(toCore) * jink) * dt;
+        e.y += (Math.sin(toCore) * spd + Math.cos(toCore) * jink) * dt;
+      } else if (e.state === 'enter') {
+        const spd = (e.kind === 'tank' ? 34 : e.kind === 'charger' ? 66 : 92) * speedBoost;
+        e.x += (dx / d0) * spd * dt;
+        e.y += (dy / d0) * spd * dt;
+        if (d0 <= e.standoff + 4) {
+          e.state = 'hold';
+          e.fireCd = Math.min(e.fireCd, 0.45 + Math.random() * 0.5);
+        }
+      } else if (e.state === 'hold') {
+        this.holdPosition(e, dt, speedBoost);
+
+        if (Game.shoots(e)) {
+          // how long has this one been staring at a wall?
+          if (covered) e.blocked += dt;
+          else e.blocked = Math.max(0, e.blocked - dt * 1.8);
+          if (e.blocked > FLANK_HOLD * (1.5 - d * 0.8) && e.flankCd <= 0) this.flank(e);
+        }
+
+        if (e.kind === 'lancer') {
+          if (e.aim > 0) {
+            e.aim += dt / LANCER_AIM;
+            if (e.aim >= 1) {
+              this.enemyFire(e);
+              e.aim = 0;
+              e.fireCd = 2.9 - d * 1.0;
+            }
+          } else if (e.volley <= 0) {
+            e.fireCd -= dt;
+            if (e.fireCd <= 0) {
+              if (covered && e.smart && e.hold < HOLD_FIRE_MAX) e.hold += dt;
+              else { e.aim = 0.0001; e.hold = 0; }
+            }
+          }
+        } else if (e.volley <= 0 && (e.kind === 'shooter' || e.kind === 'spinner' || e.kind === 'tank')) {
+          e.fireCd -= dt;
+          if (e.fireCd <= 0) {
+            // a smart enemy would rather wait for you to look away than feed
+            // your shield, so camping one shooter costs you your ammo supply
+            if (covered && e.smart && e.hold < HOLD_FIRE_MAX) e.hold += dt;
+            else { this.enemyFire(e); e.hold = 0; }
+          } else if (!covered) {
+            e.hold = Math.max(0, e.hold - dt);
+          }
         }
 
         if (e.kind === 'charger') {
           e.fireCd -= dt * 0.35;
           if (e.fireCd <= 0) {
-            e.state = 'dash';
-            e.stateT = 0;
-            const spd2 = (250 + this.level!.difficulty * 110) * speedBoost;
-            e.dashVX = (dx / d) * spd2;
-            e.dashVY = (dy / d) * spd2;
+            // feint: it will not commit into a raised shield — it re-angles first
+            if (covered && e.feints < 2 && Math.random() < 0.8) {
+              e.feints++;
+              e.fireCd = 0.45 + Math.random() * 0.35;
+              e.slot = toCore + (Math.random() < 0.5 ? 0.8 : -0.8);
+              this.particles.burst(e.x, e.y, 6, {
+                color: ['#ffffff', lv.biome.enemy], speed: 90, life: 0.3, size: 2,
+              });
+            } else {
+              e.state = 'dash';
+              e.stateT = 0;
+              e.feints = 0;
+            }
           }
         }
       } else if (e.state === 'dash' && e.kind === 'charger') {
         if (e.stateT === 0) {
-          e.dashVX = (dx / d) * (250 + this.level!.difficulty * 110) * speedBoost;
-          e.dashVY = (dy / d) * (250 + this.level!.difficulty * 110) * speedBoost;
+          e.dashVX = (dx / d0) * (250 + d * 110) * speedBoost;
+          e.dashVY = (dy / d0) * (250 + d * 110) * speedBoost;
           this.shocks.spawn(e.x, e.y, e.r * 2.2, rgba('#ffffff', 0.7), 0.3, 2);
         }
         e.stateT += dt;
@@ -573,7 +765,7 @@ export class Game {
           e.y += e.dashVY * dt;
           this.particles.spawn({
             x: e.x, y: e.y, vx: rand(-20, 20), vy: rand(-20, 20),
-            life: 0.28, size: e.r * 0.5, color: this.level!.biome.enemy, drag: 0.9,
+            life: 0.28, size: e.r * 0.5, color: lv.biome.enemy, drag: 0.9,
           });
           if (Math.hypot(this.cx - e.x, this.cy - e.y) > this.R * 1.35) {
             e.dead = true;
@@ -595,48 +787,88 @@ export class Game {
   }
 
   private updateBoss(e: Enemy, dt: number, speedBoost: number) {
+    const lv = this.level!;
+    const d = lv.difficulty;
     const frac = e.hp / e.maxHp;
-    if (!e.bossEnraged && frac <= 0.45) {
-      e.bossEnraged = true;
-      this.floaters.spawn(e.x, e.y - e.r - 22, 'ENRAGED', '#ff5d7a', 15);
+
+    // three stages. Each one announces itself and unlocks nastier patterns, so
+    // the fight changes shape instead of being the same loop with more hp.
+    const phase = frac > 0.66 ? 0 : frac > 0.33 ? 1 : 2;
+    if (phase > e.bossPhase) {
+      e.bossPhase = phase;
+      e.bossEnraged = phase > 0;
+      e.bossCd = Math.min(e.bossCd, 0.55);
+      this.floaters.spawn(e.x, e.y - e.r - 24, phase === 1 ? 'ENRAGED' : 'OVERDRIVE', '#ff5d7a', 17);
       this.shocks.spawn(e.x, e.y, e.r * 4, rgba('#ff5d7a', 0.9), 0.6, 4);
-      this.shake.add(9, 0.4);
+      this.shake.add(10, 0.45);
+      sfx.boss();
     }
 
-    e.bossAng += dt * (e.bossEnraged ? 0.46 : 0.3);
-    const targetR = e.standoff;
+    // it walks the perimeter and squeezes inward as the fight drags on
+    e.bossAng += dt * (0.3 + e.bossPhase * 0.14) * speedBoost;
+    const targetR = e.standoff * (1 - e.bossPhase * 0.11);
     const tx = this.cx + Math.cos(e.bossAng) * targetR;
     const ty = this.cy + Math.sin(e.bossAng) * targetR;
-    e.x += (tx - e.x) * Math.min(1, dt * 2.2);
-    e.y += (ty - e.y) * Math.min(1, dt * 2.2);
+    const ease = 2.2 + e.bossPhase * 0.9;
+    e.x += (tx - e.x) * Math.min(1, dt * ease);
+    e.y += (ty - e.y) * Math.min(1, dt * ease);
+
+    // pattern 4 is a held beam: charge, then resolve on the shield
+    if (e.bossMode === 4 && e.aim > 0) {
+      e.aim += dt / 0.8;
+      if (e.aim >= 1) {
+        this.resolveBossBeam(e);
+        e.aim = 0;
+        e.bossMode = 0;
+        e.bossCd = 1.5 - d * 0.4;
+      }
+    }
 
     e.bossCd -= dt;
-    if (e.bossCd <= 0) {
-      const enr = e.bossEnraged;
-      const roll = Math.random();
-      if (roll < 0.5) {
-        // radial spread
-        const n = enr ? 14 : 10;
+    if (e.bossCd <= 0 && e.aim === 0) {
+      const pool = e.bossPhase === 0 ? [0, 1, 2]
+        : e.bossPhase === 1 ? [0, 1, 2, 3]
+          : [0, 3, 4];
+      const mode = pool[Math.floor(Math.random() * pool.length)];
+      e.bossCd = Math.max(0.85, (1.9 - e.bossPhase * 0.35) - d * 0.35);
+
+      if (mode === 0) {
+        // radial ring, thrown off-axis so a parked shield eats only a slice
+        const n = (e.bossPhase === 0 ? 10 : 14) + (e.bossPhase === 2 ? 2 : 0);
         const off = rand(0, TAU);
         for (let i = 0; i < n; i++) {
           const a = off + (i / n) * TAU;
-          this.spawnBullet(e.x, e.y, Math.cos(a), Math.sin(a), 118 + this.level!.difficulty * 42, true, e.r * 0.2);
+          this.spawnBullet(e.x, e.y, Math.cos(a), Math.sin(a), 112 + d * 46, true, e.r * 0.2);
         }
-        this.shocks.spawn(e.x, e.y, e.r * 3, rgba(this.level!.biome.enemy, 0.9), 0.45, 3);
-      } else if (roll < 0.82) {
-        // aimed triple
-        const n = enr ? 5 : 3;
+        this.shocks.spawn(e.x, e.y, e.r * 3, rgba(lv.biome.enemy, 0.9), 0.45, 3);
+      } else if (mode === 1) {
+        // aimed fan at wherever the gap currently is
+        const n = e.bossPhase >= 1 ? 5 : 3;
+        const aim = Math.atan2(this.cy - e.y, this.cx - e.x) + this.gapBias(Math.atan2(e.y - this.cy, e.x - this.cx));
         for (let i = 0; i < n; i++) {
-          const a = Math.atan2(this.cy - e.y, this.cx - e.x) + (i - (n - 1) / 2) * 0.14;
-          this.spawnBullet(e.x, e.y, Math.cos(a), Math.sin(a), 155 + this.level!.difficulty * 55, true, e.r * 0.19);
+          const a = aim + (i - (n - 1) / 2) * 0.15;
+          this.spawnBullet(e.x, e.y, Math.cos(a), Math.sin(a), 158 + d * 55, true, e.r * 0.19);
         }
+      } else if (mode === 2) {
+        for (let i = 0; i < (e.bossPhase >= 1 ? 3 : 2); i++) this.spawnEnemy('drifter');
+        this.floaters.spawn(e.x, e.y - e.r - 18, 'SUMMON', lv.biome.enemy, 12);
+      } else if (mode === 3) {
+        // spiral: three arms, three volleys, each pair offset a little further
+        const base = e.bossAng + rand(-0.4, 0.4);
+        for (let arm = 0; arm < 3; arm++) {
+          const a = base + (arm / 3) * TAU;
+          this.spawnBullet(e.x, e.y, Math.cos(a), Math.sin(a), 128 + d * 40, true, e.r * 0.18);
+          const a2 = a + 0.34;
+          this.spawnBullet(e.x, e.y, Math.cos(a2), Math.sin(a2), 128 + d * 40, true, e.r * 0.18);
+        }
+        this.shocks.spawn(e.x, e.y, e.r * 3.4, rgba(lv.biome.accent, 0.8), 0.5, 3);
       } else {
-        // summon
-        for (let i = 0; i < 2; i++) this.spawnEnemy('drifter');
-        this.floaters.spawn(e.x, e.y - e.r - 18, 'SUMMON', this.level!.biome.enemy, 12);
+        // 4: lance beam — the only attack you must *face*, not dodge
+        e.bossMode = 4;
+        e.aim = 0.0001;
+        this.floaters.spawn(e.x, e.y - e.r - 18, 'LANCE', '#ff5d7a', 13);
       }
       sfx.shoot();
-      e.bossCd = (enr ? 1.15 : 1.75) - this.level!.difficulty * 0.35;
       this.shake.add(3, 0.18);
     }
 
@@ -646,21 +878,79 @@ export class Game {
     }
   }
 
+  /** the boss aims its fan through whichever side the shield has left open */
+  private gapBias(bearing: number): number {
+    if (!this.shieldCovers(bearing)) return 0;
+    // shield is on the line: peel the shots off toward its nearer edge
+    const edge = this.effects.has('wide') ? WIDE_SPAN / 2 : BASE_SPAN / 2;
+    const side = angleDiff(bearing, this.angle) >= 0 ? 1 : -1;
+    return side * (edge + 0.16);
+  }
+
+  /**
+   * A charged beam is either stopped by the shield (and paid back with interest)
+   * or it punches straight into the core. It is the one boss attack where the
+   * correct read is "turn to face it", which is why it only shows up late.
+   */
+  private resolveBossBeam(e: Enemy) {
+    const a = Math.atan2(this.cy - e.y, this.cx - e.x);
+    const bearing = Math.atan2(e.y - this.cy, e.x - this.cx);
+    const bx = this.cx + Math.cos(bearing) * this.shieldR;
+    const by = this.cy + Math.sin(bearing) * this.shieldR;
+    if (this.shieldCovers(bearing)) {
+      // perfect block: bounce a heavy round back at it
+      this.spawnBullet(bx, by, -Math.cos(a), -Math.sin(a), 320, false, this.R * 0.05, 3);
+      this.shocks.spawn(bx, by, this.R * 0.5, rgba('#ffffff', 0.95), 0.4, 4);
+      this.particles.burst(bx, by, 22, {
+        color: ['#ffffff', this.level!.biome.accent2], speed: 280, life: 0.4, size: 3,
+        dir: a + Math.PI, spread: 0.8,
+      });
+      this.score += Math.round(120 * this.multiplier());
+      this.charge = Math.min(1, this.charge + 0.2);
+      this.floaters.spawn(this.cx, this.cy - this.coreR - 30, 'BLOCK', this.level!.biome.accent2, 15);
+      this.shake.add(6, 0.25);
+      sfx.deflect(4);
+    } else {
+      this.damage(1);
+      this.shocks.spawn(this.cx, this.cy, this.R * 0.9, rgba('#ff2d55', 0.9), 0.5, 4);
+    }
+  }
+
   private enemyFire(e: Enemy) {
     const d = this.level!.difficulty;
     const aim = Math.atan2(this.cy - e.y, this.cx - e.x);
+    const bearing = Math.atan2(e.y - this.cy, e.x - this.cx);
     if (e.kind === 'shooter') {
-      this.spawnBullet(e.x, e.y, Math.cos(aim), Math.sin(aim), 150 + d * 70, true, this.R * 0.035);
+      // nudged off the exact radius so a parked shield does not eat the whole
+      // stream: the shots arrive where the arc is not
+      const bias = this.shieldCovers(bearing) ? this.gapBias(bearing) * 0.7 : 0;
+      this.spawnBullet(e.x, e.y, Math.cos(aim + bias), Math.sin(aim + bias), 158 + d * 78, true, this.R * 0.035);
       e.fireCd = 1.9 - d * 0.85;
     } else if (e.kind === 'spinner') {
+      // curving bolts: they drift off the straight line on the way in, so the
+      // intercept has to be re-read instead of memorised
+      const curve = d > 0.45 ? 0.55 : 0;
       for (let i = -1; i <= 1; i++) {
         const a = aim + i * 0.26;
-        this.spawnBullet(e.x, e.y, Math.cos(a), Math.sin(a), 140 + d * 60, true, this.R * 0.033);
+        this.spawnBullet(e.x, e.y, Math.cos(a), Math.sin(a), 146 + d * 62, true, this.R * 0.033, 1, {
+          curve: curve * (i === 0 ? 1 : -0.6),
+        });
       }
       e.fireCd = 2.2 - d * 0.7;
     } else if (e.kind === 'tank') {
-      this.spawnBullet(e.x, e.y, Math.cos(aim), Math.sin(aim), 112 + d * 40, true, this.R * 0.058, 2);
+      // a heavy three-round burst: one arc sweep is not enough to clear it
+      for (let i = 0; i < 3; i++) {
+        const a = aim + (i - 1) * 0.09;
+        this.spawnBullet(e.x, e.y, Math.cos(a), Math.sin(a), 118 + d * 44, true, this.R * 0.055);
+      }
       e.fireCd = 2.6 - d * 0.6;
+    } else if (e.kind === 'lancer') {
+      // fast, flat and it goes straight through the first thing it hits: a
+      // returned lance is worth two kills
+      this.spawnBullet(e.x, e.y, Math.cos(aim), Math.sin(aim), 430 + d * 70, true, this.R * 0.03, 1, {
+        pierce: 1,
+      });
+      this.shocks.spawn(e.x, e.y, e.r * 2.6, rgba('#ffffff', 0.8), 0.3, 2);
     }
     sfx.shoot();
   }
@@ -668,8 +958,17 @@ export class Game {
   private spawnBullet(
     x: number, y: number, dx: number, dy: number,
     speed: number, hostile: boolean, r: number, dmg = 1,
+    opts: { pierce?: number; curve?: number } = {},
   ) {
     const lv = this.level!;
+    const curve = opts.curve ?? 0;
+    // aim the launch velocity along the curve's first step so a bending shot
+    // still starts out pointing where it was aimed
+    if (curve) {
+      const a = Math.atan2(dy, dx) + curve * 0.12;
+      dx = Math.cos(a);
+      dy = Math.sin(a);
+    }
     this.bullets.push({
       x, y, px: x, py: y,
       vx: dx * speed, vy: dy * speed,
@@ -679,7 +978,8 @@ export class Game {
       color: hostile ? lv.biome.enemy : lv.biome.accent2,
       dmg,
       life: 6,
-      pierce: 0,
+      pierce: opts.pierce ?? 0,
+      curve,
       trail: [x, y],
       spin: rand(0, TAU),
     });
@@ -690,6 +990,20 @@ export class Game {
     e.dead = true;
     if (e.kind === 'boss') this.bossKilled = true;
     const lv = this.level!;
+
+    // a splitter comes apart into a pair of shards that keep coming: the kill
+    // is the easy half, the cleanup is the point
+    if (e.kind === 'splitter' && scored) {
+      const a = Math.atan2(e.y - this.cy, e.x - this.cx);
+      for (let i = 0; i < 2; i++) {
+        const off = a + (i === 0 ? -0.55 : 0.55);
+        this.spawnEnemy('drifter', {
+          x: this.cx + Math.cos(off) * this.R * 0.78,
+          y: this.cy + Math.sin(off) * this.R * 0.78,
+        });
+      }
+      this.floaters.spawn(e.x, e.y - e.r - 10, 'SPLIT', lv.biome.enemy, 12);
+    }
     this.particles.burst(e.x, e.y, e.kind === 'boss' ? 90 : 16, {
       color: [lv.biome.enemy, '#ffffff', lv.biome.accent],
       speed: e.kind === 'boss' ? 420 : 220,
@@ -725,6 +1039,15 @@ export class Game {
     for (const b of this.bullets) {
       b.px = b.x;
       b.py = b.y;
+      if (b.curve) {
+        const turn = b.curve * dt;
+        const c = Math.cos(turn);
+        const s = Math.sin(turn);
+        const vx = b.vx * c - b.vy * s;
+        const vy = b.vx * s + b.vy * c;
+        b.vx = vx;
+        b.vy = vy;
+      }
       b.x += b.vx * dt;
       b.y += b.vy * dt;
       b.life -= dt;
@@ -834,6 +1157,7 @@ export class Game {
     b.r = Math.max(b.r * 1.12, this.R * 0.038);
     b.dmg = over ? 2 : 1;
     b.pierce = over ? 1 : 0;
+    b.curve = 0;
     b.life = 4;
 
     this.combo += 1;
@@ -988,7 +1312,7 @@ export class Game {
     if (this.invuln > 0 || this.mode !== 'playing') return;
     this.hearts -= amount;
     this.hits += 1;
-    this.invuln = 1.15;
+    this.invuln = Math.max(0.7, INVULN - this.level!.difficulty * 0.35);
     this.damageFlash = 1;
     this.combo = 0;
     this.comboTimer = 0;
@@ -1459,6 +1783,69 @@ export class Game {
         e.kind === 'boss' ? 0.4 : 0.36,
       );
 
+      // ---- world-space telegraphs: everything here is a promise, not damage ----
+      const dCore = Math.hypot(e.x - this.cx, e.y - this.cy) || 1;
+
+      // a sniper paints the exact line it is about to fire down
+      if (e.kind === 'lancer' && e.aim > 0) {
+        const k = Math.min(1, e.aim);
+        ctx.save();
+        ctx.setLineDash([6, 7]);
+        ctx.lineDashOffset = -e.t * 90;
+        ctx.strokeStyle = rgba('#ffffff', 0.15 + k * 0.65);
+        ctx.lineWidth = 1 + k * 2.2;
+        ctx.beginPath();
+        ctx.moveTo(e.x, e.y);
+        ctx.lineTo(this.cx, this.cy);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
+
+      // the boss's lance beam: same idea, much louder
+      if (e.kind === 'boss' && e.bossMode === 4 && e.aim > 0) {
+        const k = Math.min(1, e.aim);
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.strokeStyle = rgba('#ff5d7a', 0.2 + k * 0.55);
+        ctx.lineWidth = 2 + k * 9;
+        ctx.beginPath();
+        ctx.moveTo(e.x, e.y);
+        ctx.lineTo(this.cx, this.cy);
+        ctx.stroke();
+        ctx.strokeStyle = rgba('#ffffff', k * 0.8);
+        ctx.lineWidth = 1 + k * 2;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // squad volley: a shrinking ring that lands on the same frame as a partner's
+      if (e.volley > 0) {
+        const k = clamp(1 - e.volley / VOLLEY_TELEGRAPH, 0, 1);
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.strokeStyle = rgba('#ffffff', 0.25 + k * 0.6);
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(e.x, e.y, e.r * (2.4 - k * 1.0), 0, TAU);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // repositioning: show which way it is swinging, so a flank is fair
+      if (e.flankCd > 0) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.strokeStyle = rgba(biome.accent, 0.5);
+        ctx.lineWidth = 1.6;
+        const a0 = Math.atan2(e.y - this.cy, e.x - this.cx);
+        const dir = Math.sign(angleDiff(e.slot, a0)) || 1;
+        ctx.beginPath();
+        ctx.arc(this.cx, this.cy, dCore, a0, a0 + dir * 0.34, dir < 0);
+        ctx.stroke();
+        ctx.restore();
+      }
+
       ctx.save();
       ctx.translate(e.x, e.y);
 
@@ -1485,6 +1872,31 @@ export class Game {
           const a = Math.atan2(this.cy - e.y, this.cx - e.x) - e.rot * 0.2;
           ctx.rotate(a);
           ctx.moveTo(r, 0); ctx.lineTo(-r * 0.8, r * 0.82); ctx.lineTo(-r * 0.35, 0); ctx.lineTo(-r * 0.8, -r * 0.82);
+          ctx.closePath();
+          break;
+        }
+        case 'lancer': {
+          // a long needle: reads instantly as "this one shoots from far away"
+          const a = Math.atan2(this.cy - e.y, this.cx - e.x) - e.rot * 0.2;
+          ctx.rotate(a);
+          ctx.moveTo(r * 1.7, 0);
+          ctx.lineTo(r * 0.1, r * 0.66);
+          ctx.lineTo(-r * 0.8, r * 0.3);
+          ctx.lineTo(-r * 0.8, -r * 0.3);
+          ctx.lineTo(r * 0.1, -r * 0.66);
+          ctx.closePath();
+          break;
+        }
+        case 'splitter': {
+          ctx.moveTo(-r * 0.95, -r * 0.86);
+          ctx.lineTo(-r * 0.2, -r * 0.74);
+          ctx.lineTo(-r * 0.2, r * 0.74);
+          ctx.lineTo(-r * 0.95, r * 0.86);
+          ctx.closePath();
+          ctx.moveTo(r * 0.2, -r * 0.74);
+          ctx.lineTo(r * 0.95, -r * 0.86);
+          ctx.lineTo(r * 0.95, r * 0.86);
+          ctx.lineTo(r * 0.2, r * 0.74);
           ctx.closePath();
           break;
         }

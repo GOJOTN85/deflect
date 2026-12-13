@@ -29,8 +29,8 @@ were pointing at.
 Levelling up:
 
 - **60 levels** across **5 biomes** — Nebula, Cryo, Magma, Void, Solar
-- **6 boss fights** (every 10th level) that only take damage from their own reflected fire
-- **5 enemy types** — drifter, shooter, charger, spinner, tank
+- **6 boss fights** (every 10th level) with three escalating phases each
+- **7 enemy types** — drifter, shooter, charger, spinner, tank, **lancer**, **splitter**
 - **5 power-ups** — wide shield, time dilation, twin shield, repair, nova
 - **3-star mastery** — clear a level untouched for all three
 - Combo multiplier up to **×8**, per-level best times and scores, full progression save
@@ -70,9 +70,35 @@ swarmed and to anything already inside the shield ring, where returns cannot rea
 Boss levels also had a bug where they could never be completed — the win check read `this.boss`
 after the array filter had already set it to null — so `bossKilled` now records it properly.
 
+## Enemy intelligence
+
+Every enemy used to walk to a fixed radius, drift sideways and fire at the core on a timer. That is
+solvable: park the shield on the shooter, farm its own bolts back into it. Enemies now have a small
+tactical layer, and it exists to take that answer away.
+
+| Behaviour | What it does |
+|---|---|
+| **Sector slots** | Each arrival owns a golden-angle sector and slides around the ring to hold it, so the pack *encircles*. One 66° arc can never cover the arena. |
+| **Discipline** | A smart shooter that finds its firing line behind your shield **holds fire** up to 2.1 s instead of feeding your parry. Camp a shooter and you lose your ammo supply — you have to look away to bait the shot, then swing back to bat it. |
+| **Flank** | Pinned for ~0.85 s, a shooter re-slots to the far side (with a chevron showing which way it is swinging, so it is fair). |
+| **Shy drifters** | Drifters creep while you face them and sprint when you don't, with a jink. You cannot stare down one threat and ignore three. |
+| **Volleys** | Every few seconds two enemies on opposite sides of the core telegraph together — a ring each — and fire on the same frame. One arc cannot take both, so you sweep between them as the bolts close. |
+| **Charger feints** | A charger will not commit into a raised shield; it re-angles first (max 2 feints, so it cannot stall forever). |
+| **Splitters** | Dying splits one into two shards. The kill is the easy half. |
+| **Lancers** | Far standoff, a dashed sight line for ~0.95 s, then a fast 430+ u/s piercing bolt. Bait reads matter: a returned lance kills two. |
+| **Boss phases** | Three stages at 66% / 33% hp. Stage 1 adds a spiral; stage 2 adds **LANCE** — a charged beam that you must *face* rather than dodge, which pays back 3 damage if the shield is on it. |
+| **Curving bolts** | Late spinners fire bolts that bend in flight, so an intercept has to be re-read instead of memorised. |
+
+Difficulty also scales: enemies close their standoff, fire faster, spawn gaps tighten to ×0.55 by the
+final biome, and post-hit invulnerability drops from 1.15 s to 0.8 s.
+
+Measured against the previous build with the same scripted player: on a passive run (shield parked,
+no input) level 30 now costs a heart by 8 s where it previously held; the level-20 boss now lands a
+hit on a 200 ms-reaction bot where it previously took none; and level 60 comes down to a last heart.
+
 ## Run it
 
-**Just play it:** [`release/deflect-1.1.html`](release/deflect-1.1.html) is the whole game in a single
+**Just play it:** [`release/deflect-1.3.html`](release/deflect-1.3.html) is the whole game in a single
 file — download and double-click, no server, no folder of assets.
 
 **Or:** open `dist-portable/index.html` (relative-path build, also works offline).
@@ -81,7 +107,7 @@ Build those two artefacts with:
 
 ```bash
 bun scripts/build-portable.mjs   # → dist-portable/
-bun scripts/bundle-dist.mjs      # → release/deflect-1.1.html + release/Deflect-1.1-play.zip
+bun scripts/bundle-dist.mjs      # → release/deflect-1.3.html + release/Deflect-1.3-play.zip
 ```
 
 From source:
@@ -103,7 +129,7 @@ Sound starts on your first tap — browsers block audio until then.
 **v1.1** — fixes a black screen on devices: the packaged build now uses relative paths and a
 classic (non-module) bundle, so it no longer depends on the preview server.
 
-A signed APK is committed at [`dist-android/Deflect-1.2.apk`](dist-android/Deflect-1.2.apk).
+A signed APK is committed at [`dist-android/Deflect-1.3.apk`](dist-android/Deflect-1.3.apk).
 
 The build needs no Gradle — just a JDK and an Android SDK:
 
