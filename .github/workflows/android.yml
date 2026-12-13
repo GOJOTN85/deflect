@@ -26,8 +26,6 @@ jobs:
 
       - name: Build + sign APK
         run: bash android/build-apk.sh
-        env:
-          ANDROID_HOME: ${{ env.ANDROID_HOME }}
 
       - name: Verify signature
         run: |
