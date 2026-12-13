@@ -140,6 +140,10 @@ Both are `versionCode 10300`, `versionName 1.3.0`, `minSdk 24`, **`targetSdk 36`
 minimum), with `INTERNET`, `ACCESS_NETWORK_STATE` and `AD_ID` already declared so an ad SDK can be
 dropped in. The bundle is validated with `bundletool` in CI before it is published as an artefact.
 
+**Publishing to itch.io (free, 60 seconds):** [`docs/ITCH.md`](docs/ITCH.md) — every field on
+`itch.io/game/new` with the value to paste, the upload zip, embed dimensions, and the description
+block. Cover art in [`store/itch-cover-630x500.png`](store/itch-cover-630x500.png).
+
 **Is it worth pushing for money, and how to get reach for free:** [`docs/REACH.md`](docs/REACH.md) —
 the honest revenue maths, the free channels (itch.io, shorts, portals) in the order I'd actually try
 them, paste-ready listing copy, and the stop rule for calling it.

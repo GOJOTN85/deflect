@@ -1,0 +1,61 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 630px; height: 500px; overflow: hidden; background: #06030e; }
+  .wrap {
+    position: relative; width: 630px; height: 500px; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 4px; overflow: hidden;
+    background:
+      radial-gradient(420px 300px at 22% 24%, rgba(124, 58, 237, 0.62), transparent 70%),
+      radial-gradient(360px 280px at 84% 78%, rgba(34, 211, 238, 0.45), transparent 72%),
+      radial-gradient(300px 260px at 76% 14%, rgba(244, 114, 182, 0.28), transparent 74%),
+      linear-gradient(140deg, #06030e 0%, #170c33 52%, #06121f 100%);
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  .ring { position: absolute; border-radius: 50%; border: 1px solid rgba(196, 181, 253, 0.14); }
+  .r1 { width: 300px; height: 300px; left: 165px; top: 96px; border-color: rgba(103, 232, 249, 0.20); }
+  .r2 { width: 452px; height: 452px; left: 89px; top: 20px; }
+  .r3 { width: 620px; height: 620px; left: 5px; top: -64px; border-color: rgba(168, 85, 247, 0.10); }
+
+  /* the shield arc from the game, as a graphic device */
+  /* the shield arc, wrapped behind the icon so it never collides with the wordmark */
+  .arc {
+    position: absolute; left: 210px; top: 26px; width: 210px; height: 210px;
+    border-radius: 50%; border: 11px solid rgba(103, 232, 249, 0.85);
+    border-right-color: transparent; border-bottom-color: transparent;
+    transform: rotate(-38deg); opacity: 0.7;
+    filter: drop-shadow(0 0 18px rgba(103, 232, 249, 0.7));
+  }
+
+  img.icon { width: 132px; height: 132px; position: relative; filter: drop-shadow(0 12px 30px rgba(168, 85, 247, 0.55)); }
+  h1 {
+    position: relative; font-size: 74px; line-height: 0.9; font-weight: 900; letter-spacing: 0.03em;
+    color: #fff; text-shadow: 0 0 30px rgba(34, 211, 238, 0.6), 0 0 64px rgba(168, 85, 247, 0.5);
+  }
+  .tag { position: relative; font-size: 17px; font-weight: 600; color: #d8b4fe; }
+  .pills { position: relative; display: flex; gap: 7px; margin-top: 12px; }
+  .pill {
+    font-size: 12px; font-weight: 700; letter-spacing: 0.09em; color: #a5f3fc;
+    border: 1px solid rgba(103, 232, 249, 0.42); border-radius: 999px; padding: 5px 11px;
+    background: rgba(34, 211, 238, 0.10);
+  }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="ring r1"></div><div class="ring r2"></div><div class="ring r3"></div>
+    <div class="arc"></div>
+    <img class="icon" src="../artwork/icon.svg" alt="" />
+    <h1>DEFLECT</h1>
+    <div class="tag">Their bullets. Your ammunition.</div>
+    <div class="pills">
+      <span class="pill">60 LEVELS</span>
+      <span class="pill">ONE THUMB</span>
+      <span class="pill">OFFLINE</span>
+    </div>
+  </div>
+</body>
+</html>
