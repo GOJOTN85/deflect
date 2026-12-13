@@ -29,8 +29,16 @@ ANDROID_JAR="$PLATFORM/android.jar"
 
 TARGET="$(basename "$PLATFORM" | sed 's/android-//')"
 MIN=24
-VERSION_NAME="1.3"
-VERSION_CODE="4"
+
+# Single source of truth for the version: package.json. versionCode is derived
+# (major*10000 + minor*100 + patch) so it always increases on every upload —
+# Play rejects a re-used versionCode, and a silent mismatch here is invisible
+# until upload. aapt2's --version-code flag is NOT enough on its own (it was
+# being ignored: the built APK reported the manifest's stale 1.2/3), so the
+# value is written into the manifest copy below and verified from the APK.
+VERSION_NAME="$(sed -n 's/^ *"version": *"\([0-9.]*\)".*/\1/p' "$ROOT/package.json" | head -1)"
+[ -n "$VERSION_NAME" ] || { echo "✗ no version in package.json"; exit 1; }
+VERSION_CODE="$(echo "$VERSION_NAME" | awk -F. '{printf "%d", $1*10000 + $2*100 + $3}')"
 
 OUT="$ROOT/dist-android"
 WORK="$ROOT/.apkwork"
@@ -53,10 +61,14 @@ rm -f "$WORK/assets"/*.apk
 
 echo "› 3/5  resources + manifest"
 "$AAPT2" compile --dir "$SRC/res" -o "$WORK/res.zip"
+# version goes INTO the manifest, not just into the aapt2 flags
+sed -e "s/android:versionCode=\"[0-9]*\"/android:versionCode=\"$VERSION_CODE\"/" \
+    -e "s/android:versionName=\"[^\"]*\"/android:versionName=\"$VERSION_NAME\"/" \
+    "$SRC/AndroidManifest.xml" > "$WORK/AndroidManifest.xml"
 "$AAPT2" link \
   -o "$WORK/base.apk" \
   -I "$ANDROID_JAR" \
-  --manifest "$SRC/AndroidManifest.xml" \
+  --manifest "$WORK/AndroidManifest.xml" \
   -R "$WORK/res.zip" \
   --java "$WORK/gen" \
   --auto-add-overlay \
@@ -95,6 +107,18 @@ APK="$OUT/Deflect-$VERSION_NAME.apk"
   --out "$APK" "$WORK/aligned.apk"
 "$APKSIGNER" verify "$APK"
 
+# the metadata the store actually reads, checked against intent
+BUILT_CODE=$("$AAPT2" dump badging "$APK" | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" | head -1)
+BUILT_TARGET=$("$AAPT2" dump badging "$APK" | sed -n "s/.*targetSdkVersion:'\([0-9]*\)'.*/\1/p" | head -1)
+if [ "$BUILT_CODE" != "$VERSION_CODE" ]; then
+  echo "✗ APK versionCode $BUILT_CODE != package.json $VERSION_CODE"
+  exit 1
+fi
+
 echo
 echo "✓ signed APK → ${APK#"$ROOT"/}"
-ls -lh "$APK" | awk '{print "  size: " $5}'
+echo "  version $VERSION_NAME ($BUILT_CODE) · minSdk $MIN · targetSdk $BUILT_TARGET"
+if [ "$BUILT_TARGET" -lt 36 ]; then
+  echo "  ⚠ Google Play requires targetSdk 36 for new apps since 2026-08-31"
+fi
+echo "  size: $(wc -c < "$APK") bytes"

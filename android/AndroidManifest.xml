@@ -5,6 +5,11 @@
     android:versionName="1.2">
 
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- required the moment an ad SDK is linked in: AdMob loads creative over
+         the network and reads connectivity to decide no-fill vs offline -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="com.google.android.gms.permission.AD_ID" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:glEsVersion="0x00020000" android:required="false" />
 

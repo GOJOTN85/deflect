@@ -129,7 +129,13 @@ Sound starts on your first tap — browsers block audio until then.
 **v1.1** — fixes a black screen on devices: the packaged build now uses relative paths and a
 classic (non-module) bundle, so it no longer depends on the preview server.
 
-A signed APK is committed at [`dist-android/Deflect-1.3.apk`](dist-android/Deflect-1.3.apk).
+A signed APK is committed at [`dist-android/Deflect-1.3.0.apk`](dist-android/Deflect-1.3.0.apk) —
+`versionCode 10300`, `minSdk 24`, `targetSdk 36` (Play's current minimum), with `INTERNET`,
+`ACCESS_NETWORK_STATE` and `AD_ID` already declared so an ad SDK can be dropped in.
+
+**Publishing to Google Play + ad monetisation:** see [`docs/PUBLISHING.md`](docs/PUBLISHING.md) for
+the requirement checklist, the rewarded-ad architecture (native SDK + JS bridge, never a web
+ad in the WebView), the revenue maths, and the listing copy. Store assets are in [`store/`](store).
 
 The build needs no Gradle — just a JDK and an Android SDK:
 
