@@ -38,7 +38,9 @@ rm -rf "$WORK"
 mkdir -p "$OUT" "$WORK/gen" "$WORK/classes" "$WORK/dex" "$WORK/assets"
 
 echo "› 1/5  launcher icon"
-bash "$ROOT/scripts/make-icon.sh" > /dev/null
+if [ ! -f "$SRC/res/mipmap-xxxhdpi/ic_launcher.png" ]; then
+  bash "$ROOT/scripts/make-icon.sh" > /dev/null
+fi
 
 echo "› 2/5  web build"
 cd "$ROOT"

@@ -10,11 +10,24 @@ RES="$ROOT/android/res"
 
 MAGICK="magick"
 command -v magick > /dev/null 2>&1 || MAGICK="convert"
+if ! command -v "$MAGICK" > /dev/null 2>&1; then
+  echo "  ImageMagick not installed — keeping the committed launcher icons"
+  exit 0
+fi
+
+CHROME=""
+for c in chromium chromium-browser google-chrome; do
+  if command -v "$c" > /dev/null 2>&1; then CHROME="$c"; break; fi
+done
 
 if [ ! -f "$MASTER" ] || [ "$SVG" -nt "$MASTER" ]; then
+  if [ -z "$CHROME" ]; then
+    echo "  no Chromium to rasterise the SVG — keeping the committed launcher icons"
+    exit 0
+  fi
   echo "  rasterising $SVG"
   TMPDIR_CH="$(mktemp -d)"
-  /usr/bin/chromium --headless=new --no-sandbox --disable-gpu --hide-scrollbars \
+  "$CHROME" --headless=new --no-sandbox --disable-gpu --hide-scrollbars \
     --user-data-dir="$TMPDIR_CH" --force-device-scale-factor=1 \
     --default-background-color=00000000 --window-size=1024,1024 \
     --screenshot="$MASTER" "file://$SVG" > /dev/null 2>&1
