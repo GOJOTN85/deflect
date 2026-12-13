@@ -129,15 +129,45 @@ Sound starts on your first tap — browsers block audio until then.
 **v1.1** — fixes a black screen on devices: the packaged build now uses relative paths and a
 classic (non-module) bundle, so it no longer depends on the preview server.
 
-A signed APK is committed at [`dist-android/Deflect-1.3.0.apk`](dist-android/Deflect-1.3.0.apk) —
-`versionCode 10300`, `minSdk 24`, `targetSdk 36` (Play's current minimum), with `INTERNET`,
-`ACCESS_NETWORK_STATE` and `AD_ID` already declared so an ad SDK can be dropped in.
+A signed APK **and the Play upload bundle** are committed in `dist-android/`:
+
+| Artefact | For |
+|---|---|
+| [`Deflect-1.3.0.aab`](dist-android/Deflect-1.3.0.aab) | **Google Play upload** (new apps must be AAB, not APK) |
+| [`Deflect-1.3.0.apk`](dist-android/Deflect-1.3.0.apk) | sideloading / testing on a device |
+
+Both are `versionCode 10300`, `versionName 1.3.0`, `minSdk 24`, **`targetSdk 36`** (Play's current
+minimum), with `INTERNET`, `ACCESS_NETWORK_STATE` and `AD_ID` already declared so an ad SDK can be
+dropped in. The bundle is validated with `bundletool` in CI before it is published as an artefact.
 
 **Publishing to Google Play + ad monetisation:** see [`docs/PUBLISHING.md`](docs/PUBLISHING.md) for
 the requirement checklist, the rewarded-ad architecture (native SDK + JS bridge, never a web
 ad in the WebView), the revenue maths, and the listing copy. Store assets are in [`store/`](store).
 
-The build needs no Gradle — just a JDK and an Android SDK:
+### Play bundle (Gradle)
+
+```bash
+bun scripts/build-portable.mjs
+cd android/play
+./gradlew bundleRelease     # → app/build/outputs/bundle/release/app-release.aab
+./gradlew assembleRelease   # → app/build/outputs/apk/release/app-release.apk
+```
+
+Needs JDK 17+ and Android SDK platform 36 + build-tools 36. Signing reads
+`android/upload.keystore` + `android/keystore.properties` — **both gitignored on purpose**: an
+upload key is the one secret you cannot publish and still keep control of the listing. Back the
+keystore up somewhere real; if you lose it you can request a key reset in Play Console, but that
+costs you a support cycle. CI signs with the real key when
+`ANDROID_UPLOAD_KEYSTORE_BASE64` / `ANDROID_KEYSTORE_PASSWORD` / `ANDROID_KEY_ALIAS` /
+`ANDROID_KEY_PASSWORD` are set as repo secrets, and with a throwaway key otherwise.
+
+The Gradle module deliberately shares the sources, resources, manifest and `dist-portable/` bundle
+with the script below — it generates the manifest variant AGP wants (which strips the `package=`
+attribute AGP 8 rejects) instead of keeping a second copy that can drift.
+
+### Gradle-free APK (offline path)
+
+No Gradle, no network — just a JDK and an Android SDK:
 
 ```bash
 ANDROID_HOME=/path/to/sdk bash android/build-apk.sh
@@ -148,12 +178,13 @@ produced by `bun scripts/build-portable.mjs`. The preview server's own build use
 `/p/<projectId>/` URLs, which 404 inside a WebView, so packaging must never use it.
 
 It rasterises the launcher icon for every density, compiles the resources with `aapt2`, dexes the
-single activity with `d8`, and signs the result with `apksigner`. Package `ai.shogo.deflect`,
-minSdk 24, targetSdk 34. The game itself runs inside a fullscreen WebView served from an
-intercepted `https://` origin backed by the APK assets, so ES modules, `localStorage` and the
-WebAudio context behave exactly as they do on the web.
+single activity with `d8`, and signs the result with `apksigner`, then **asserts the versionCode it
+actually wrote** against `package.json` before declaring success. The game itself runs inside a
+fullscreen WebView served from an intercepted `https://` origin backed by the APK assets, so ES
+modules, `localStorage` and the WebAudio context behave exactly as they do on the web.
 
-CI does the same on every push — see [`.github/workflows/android.yml`](.github/workflows/android.yml).
+CI does the same on every push, plus the validated bundle — see
+[`.github/workflows/android.yml`](.github/workflows/android.yml).
 
 <a id="tech"></a>
 ## Tech
@@ -175,7 +206,8 @@ src/
     util.ts            math + colour helpers
 vite.config.portable.ts  relative-path build for the APK / offline ZIP
 scripts/build-portable.mjs, scripts/bundle-dist.mjs  packaging
-android/               Gradle-free APK build
+android/               manifest, activity, WebView shell, icons
+android/play/          Gradle module → Play .aab (shares android/'s sources)
 artwork/icon.svg       launcher icon source
 scripts/smoke.mjs      headless CDP smoke test (28 assertions)
 ```

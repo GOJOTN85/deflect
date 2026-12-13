@@ -54,20 +54,33 @@ Our build was an APK signed in a Gradle-less pipeline. Play wants an **AAB** and
 Reproduce: `ANDROID_HOME=/opt/android-sdk bash android/build-apk.sh` → prints
 `version 1.3.0 (10300) · minSdk 24 · targetSdk 36`.
 
-### Still to do (engineering, ~1 day)
+### Done: a validated AAB
 
-1. **Produce an AAB.** Play does not accept APKs for new apps. Two options:
-   - **Move the Android shell to Gradle** (standard, ~15 min of setup, needs network for AGP):
-     a `com.android.application` module with `compileSdk 36`, `targetSdk 36`, `versionCode`
-     read from `package.json`, and the `dist-portable/` output copied into `assets/`. Gradle
-     gives you `bundleRelease` and Play App Signing for free.
-   - Keep the current script for the sideload APK; the two can coexist.
-2. **Ad SDK.** Add `implementation 'com.google.android.gms:play-services-ads:23.x'` and the
-   UMP consent SDK (`user-messaging-platform`).
-3. **Device test** of the targetSdk-36 build (edge-to-edge, back button, audio unlock).
-   I could not run an emulator here, so this one is on you — it takes 5 minutes on your phone.
-4. **Upload key.** Play rejects the debug-ish key currently in `android/release.keystore`.
-   Generate a real upload keystore, keep it out of git, and enrol in Play App Signing.
+`android/play/` is a Gradle module (`com.android.application` 8.13.2, Gradle 8.14.3) that shares
+`android/`'s sources, resources, manifest and the `dist-portable/` bundle — no duplicated files.
+It produces:
+
+| Command | Output |
+|---|---|
+| `./gradlew bundleRelease` | `android/play/app/build/outputs/bundle/release/app-release.aab` |
+| `./gradlew assembleRelease` | `android/play/app/build/outputs/apk/release/app-release.apk` |
+
+Both are committed in `dist-android/` as `Deflect-1.3.0.aab` / `Deflect-1.3.0.apk`, signed with a
+4096-bit upload key (gitignored), `versionCode 10300`, `targetSdk 36`. Verified by
+`bundletool validate` **and** by extracting the bundle's universal APK and reading its manifest
+(`aapt2 dump badging` → `versionCode='10300' targetSdkVersion:'36'`), plus 28/28 smoke checks
+running against the bundle's own web payload.
+
+### Still to do (engineering)
+
+1. **Ad SDK** (~half a day). `implementation 'com.google.android.gms:play-services-ads:23.x'` plus
+   the UMP consent SDK, the `AdsBridge` from §4, and the two rewarded placements.
+2. **Device test** of the targetSdk-36 build (edge-to-edge, back button, audio unlock, then a
+   rewarded ad with test unit IDs). I could not run an emulator here, so this one is on you —
+   five minutes on your phone.
+3. **Optional CI secrets** so the pipeline signs with the real key instead of a throwaway:
+   `ANDROID_UPLOAD_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`,
+   `ANDROID_KEY_PASSWORD`.
 
 ---
 

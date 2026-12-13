@@ -6,6 +6,7 @@ on:
   workflow_dispatch:
 
 jobs:
+  # fast path: no Gradle, no network beyond bun — the APK most people sideload
   apk:
     runs-on: ubuntu-latest
     steps:
@@ -35,4 +36,78 @@ jobs:
         with:
           name: Deflect-apk
           path: dist-android/*.apk
+          if-no-files-found: error
+
+  # the artefact Google Play actually accepts: a validated .aab
+  bundle:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile || bun install
+
+      - name: SDK platform 36
+        run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null 2>&1 || true
+          yes | "$SDKM" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+
+      # Uses the real upload key when the repo has the secrets, otherwise a
+      # throwaway one so the pipeline still proves the bundle builds and signs.
+      - name: Upload key
+        run: |
+          if [ -n "${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}" ]; then
+            echo "${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}" | base64 -d > android/upload.keystore
+            printf 'storeFile=upload.keystore\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
+              "${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" \
+              "${{ secrets.ANDROID_KEY_ALIAS }}" \
+              "${{ secrets.ANDROID_KEY_PASSWORD }}" > android/keystore.properties
+            echo "using repo upload key"
+          else
+            keytool -genkeypair -noprompt \
+              -keystore android/upload.keystore -alias ci-upload \
+              -keyalg RSA -keysize 2048 -validity 3650 \
+              -storepass ci-upload-pass -keypass ci-upload-pass \
+              -dname "CN=CI Upload, O=Deflect, C=US"
+            printf 'storeFile=upload.keystore\nstorePassword=ci-upload-pass\nkeyAlias=ci-upload\nkeyPassword=ci-upload-pass\n' \
+              > android/keystore.properties
+            echo "using a throwaway CI key (set ANDROID_UPLOAD_KEYSTORE_BASE64 to sign with the real one)"
+          fi
+
+      - name: Portable web build
+        run: bun scripts/build-portable.mjs
+
+      - name: Build AAB + APK
+        run: cd android/play && ./gradlew --no-daemon bundleRelease assembleRelease
+
+      - name: Validate the bundle with bundletool
+        run: |
+          curl -sL -o "$RUNNER_TEMP/bundletool.jar" \
+            https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar
+          java -jar "$RUNNER_TEMP/bundletool.jar" validate \
+            --bundle=android/play/app/build/outputs/bundle/release/app-release.aab
+
+      - name: Show what Play will read
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/aapt2" dump badging \
+            android/play/app/build/outputs/apk/release/app-release.apk |
+            grep -E "^package|^targetSdkVersion"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Deflect-aab
+          path: |
+            android/play/app/build/outputs/bundle/release/app-release.aab
+            android/play/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error

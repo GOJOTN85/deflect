@@ -9,3 +9,15 @@ dist/
 .env
 .env.*
 dist-portable/
+
+# Play upload key + its passwords stay out of the repo (unlike the throwaway
+# release.keystore, this one signs uploads you cannot replace without a reset)
+android/upload.keystore
+android/keystore.properties
+
+# Gradle
+android/play/.gradle/
+android/play/build/
+android/play/app/build/
+android/play/local.properties
+.gradle/
