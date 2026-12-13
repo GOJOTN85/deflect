@@ -1,0 +1,41 @@
+name: android
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile || bun install
+
+      - name: Type-check
+        run: bun run typecheck
+
+      - name: Web build
+        run: bun run build
+
+      - name: Build + sign APK
+        run: bash android/build-apk.sh
+        env:
+          ANDROID_HOME: ${{ env.ANDROID_HOME }}
+
+      - name: Verify signature
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/apksigner" verify dist-android/Deflect-1.0.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Deflect-apk
+          path: dist-android/*.apk
+          if-no-files-found: error

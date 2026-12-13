@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+#
+# Builds a signed, installable DEFLECT APK without Gradle.
+# Needs: JDK 17+ (javac, keytool) and an Android SDK with build-tools + a platform.
+#
+#   ANDROID_HOME=/path/to/sdk ./android/build-apk.sh
+#
+# GitHub's ubuntu runners already ship both, so CI needs no setup.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SRC="$ROOT/android"
+SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/opt/android-sdk}}"
+
+BT="$(ls -d "$SDK"/build-tools/* 2>/dev/null | sort -V | tail -1 || true)"
+PLATFORM="$(ls -d "$SDK"/platforms/android-* 2>/dev/null | sort -V | tail -1 || true)"
+
+if [ -z "$BT" ] || [ -z "$PLATFORM" ]; then
+  echo "✗ Android SDK not found under: $SDK"
+  echo "  set ANDROID_HOME, or install: sdkmanager 'build-tools;34.0.0' 'platforms;android-34'"
+  exit 1
+fi
+
+AAPT2="$BT/aapt2"
+D8="$BT/d8"
+ZIPALIGN="$BT/zipalign"
+APKSIGNER="$BT/apksigner"
+ANDROID_JAR="$PLATFORM/android.jar"
+
+TARGET="$(basename "$PLATFORM" | sed 's/android-//')"
+MIN=24
+VERSION_NAME="1.0"
+VERSION_CODE="1"
+
+OUT="$ROOT/dist-android"
+WORK="$ROOT/.apkwork"
+rm -rf "$WORK"
+mkdir -p "$OUT" "$WORK/gen" "$WORK/classes" "$WORK/dex" "$WORK/assets"
+
+echo "› 1/5  launcher icon"
+bash "$ROOT/scripts/make-icon.sh" > /dev/null
+
+echo "› 2/5  web build"
+cd "$ROOT"
+# The runtime keeps dist/ rebuilt in watch mode; only build here if it is absent.
+if [ ! -f "$ROOT/dist/index.html" ]; then
+  bun run build > /dev/null
+fi
+test -f "$ROOT/dist/index.html" || { echo "✗ dist/index.html missing"; exit 1; }
+cp -R "$ROOT/dist/." "$WORK/assets/"
+rm -f "$WORK/assets"/*.apk
+
+echo "› 3/5  resources + manifest"
+"$AAPT2" compile --dir "$SRC/res" -o "$WORK/res.zip"
+"$AAPT2" link \
+  -o "$WORK/base.apk" \
+  -I "$ANDROID_JAR" \
+  --manifest "$SRC/AndroidManifest.xml" \
+  -R "$WORK/res.zip" \
+  --java "$WORK/gen" \
+  --auto-add-overlay \
+  --min-sdk-version "$MIN" \
+  --target-sdk-version "$TARGET" \
+  --version-code "$VERSION_CODE" \
+  --version-name "$VERSION_NAME"
+
+echo "› 4/5  java + dex + assets"
+find "$SRC/java" "$WORK/gen" -name '*.java' -print > "$WORK/sources.txt"
+javac -nowarn -source 11 -target 11 -classpath "$ANDROID_JAR" \
+  -d "$WORK/classes" @"$WORK/sources.txt" 2>&1 | grep -v 'bootstrap class path' || true
+test -f "$WORK/classes/ai/shogo/deflect/MainActivity.class" || { echo "✗ javac produced no MainActivity"; exit 1; }
+
+find "$WORK/classes" -name '*.class' -print > "$WORK/classes.txt"
+"$D8" --lib "$ANDROID_JAR" --min-api "$MIN" --output "$WORK/dex" $(cat "$WORK/classes.txt")
+(cd "$WORK/dex" && zip -q "$WORK/base.apk" classes.dex)
+(cd "$WORK" && zip -q -r base.apk assets)
+
+echo "› 5/5  align + sign"
+"$ZIPALIGN" -f 4 "$WORK/base.apk" "$WORK/aligned.apk"
+
+KEYSTORE="$SRC/release.keystore"
+if [ ! -f "$KEYSTORE" ]; then
+  keytool -genkeypair -noprompt \
+    -keystore "$KEYSTORE" -alias deflect \
+    -keyalg RSA -keysize 2048 -validity 10000 \
+    -storepass deflect -keypass deflect \
+    -dname "CN=Deflect, OU=Games, O=Deflect, L=Internet, C=US" > /dev/null 2>&1
+  echo "   (generated a signing key at android/release.keystore)"
+fi
+
+APK="$OUT/Deflect-$VERSION_NAME.apk"
+"$APKSIGNER" sign \
+  --ks "$KEYSTORE" --ks-pass pass:deflect --key-pass pass:deflect \
+  --out "$APK" "$WORK/aligned.apk"
+"$APKSIGNER" verify "$APK"
+
+echo
+echo "✓ signed APK → ${APK#"$ROOT"/}"
+ls -lh "$APK" | awk '{print "  size: " $5}'

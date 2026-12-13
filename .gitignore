@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.apkwork/
+.tmp/
+*.log
+.DS_Store
+*.keystore
+!android/release.keystore
+.env
+.env.*

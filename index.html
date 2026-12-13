@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#05060d" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <link rel="apple-touch-icon" href="./favicon.svg" />
+    <meta name="description" content="DEFLECT — neon arena defense. Rotate your shield, bat incoming fire back into the swarm." />
+    <title>DEFLECT · Neon Aegis</title>
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="game"></canvas>
+
+      <!-- ─────────────  HUD  ───────────── -->
+      <div id="hud" class="hud hidden">
+        <div class="hud-top">
+          <div class="hud-left">
+            <div id="hearts" class="hearts"></div>
+            <div class="level-chip">
+              <span id="hud-level-num">01</span>
+              <span id="hud-biome">NEBULA</span>
+            </div>
+          </div>
+          <div class="hud-right">
+            <div id="hud-score" class="score">0</div>
+            <div id="hud-mult" class="mult hidden">×1</div>
+          </div>
+        </div>
+
+        <div class="hud-bars">
+          <div class="bar progress"><i id="hud-progress"></i></div>
+          <div id="hud-charge-wrap" class="bar charge">
+            <i id="hud-charge"></i>
+          </div>
+        </div>
+
+        <div id="boss-bar" class="boss-bar hidden">
+          <div class="boss-label">BOSS</div>
+          <div class="boss-track"><i id="boss-fill"></i></div>
+        </div>
+
+        <div id="effect-chips" class="effect-chips"></div>
+
+        <button id="btn-pause" class="icon-btn" aria-label="Pause">❚❚</button>
+      </div>
+
+      <!-- ─────────────  TITLE  ───────────── -->
+      <section id="screen-title" class="screen title-screen">
+        <div class="title-mark">
+          <h1 class="logo">DEFLECT</h1>
+          <p class="tagline">NEON AEGIS</p>
+        </div>
+        <div class="title-actions">
+          <button id="btn-continue" class="btn primary">
+            <span class="btn-kicker">CONTINUE</span>
+            <span id="btn-continue-sub" class="btn-sub">LEVEL 01</span>
+          </button>
+          <button id="btn-levels" class="btn">LEVEL SELECT</button>
+          <button id="btn-help" class="btn ghost">HOW TO PLAY</button>
+        </div>
+        <div class="title-foot">
+          <span id="title-stars">★ 0 / 180</span>
+          <button id="btn-sound" class="ghost-link">SOUND: ON</button>
+        </div>
+      </section>
+
+      <!-- ─────────────  LEVEL SELECT  ───────────── -->
+      <section id="screen-levels" class="screen levels-screen hidden">
+        <header class="sheet-head">
+          <button id="btn-levels-back" class="icon-btn back" aria-label="Back">←</button>
+          <h2>LEVELS</h2>
+          <span id="levels-stars" class="sheet-meta">★ 0</span>
+        </header>
+        <div id="level-list" class="level-list"></div>
+      </section>
+
+      <!-- ─────────────  HOW TO PLAY  ───────────── -->
+      <section id="screen-help" class="screen help-screen hidden">
+        <header class="sheet-head">
+          <button id="btn-help-back" class="icon-btn back" aria-label="Back">←</button>
+          <h2>HOW TO PLAY</h2>
+          <span class="sheet-meta"></span>
+        </header>
+        <div class="help-body">
+          <div class="help-item">
+            <div class="help-ico">⟳</div>
+            <div>
+              <h3>Drag to aim the shield</h3>
+              <p>Your shield tracks your finger around the core. It sits between you and whatever is coming.</p>
+            </div>
+          </div>
+          <div class="help-item">
+            <div class="help-ico">↗</div>
+            <div>
+              <h3>Deflect, don't block</h3>
+              <p>Bolts that hit the shield fire back outward — right where you aimed. Point the shield at the enemy behind the shot.</p>
+            </div>
+          </div>
+          <div class="help-item">
+            <div class="help-ico">✕</div>
+            <div>
+              <h3>Chain for power</h3>
+              <p>Every deflect builds charge. Fill the bar to go OVERCHARGE: double-speed piercing returns for a few seconds.</p>
+            </div>
+          </div>
+          <div class="help-item">
+            <div class="help-ico">◆</div>
+            <div>
+              <h3>Grab drops</h3>
+              <p>Kills sometimes drop pickups — wide shield, time dilation, twin shield, repair, nova.</p>
+            </div>
+          </div>
+          <div class="help-item">
+            <div class="help-ico">★</div>
+            <div>
+              <h3>Three stars</h3>
+              <p>Clear a level without taking damage for three stars. 60 levels, five biomes, a boss every ten.</p>
+            </div>
+          </div>
+          <p class="help-note">Desktop: move the mouse to aim, ← → to steer, Esc to pause.</p>
+        </div>
+      </section>
+
+      <!-- ─────────────  OVERLAYS  ───────────── -->
+      <div id="overlay-pause" class="overlay hidden">
+        <div class="panel">
+          <h2>PAUSED</h2>
+          <button id="btn-resume" class="btn primary">RESUME</button>
+          <button id="btn-restart" class="btn">RESTART</button>
+          <button id="btn-quit" class="btn ghost">QUIT TO MENU</button>
+        </div>
+      </div>
+
+      <div id="overlay-clear" class="overlay hidden">
+        <div class="panel result">
+          <p class="result-kicker">LEVEL CLEAR</p>
+          <h2 id="clear-title">01 · First Light</h2>
+          <div id="clear-stars" class="stars-big"></div>
+          <div class="result-stats">
+            <div><span>SCORE</span><b id="clear-score">0</b></div>
+            <div><span>BEST COMBO</span><b id="clear-combo">0</b></div>
+            <div><span>TIME</span><b id="clear-time">0s</b></div>
+          </div>
+          <button id="btn-next" class="btn primary">NEXT LEVEL</button>
+          <div class="row">
+            <button id="btn-clear-retry" class="btn small">RETRY</button>
+            <button id="btn-clear-quit" class="btn small ghost">MENU</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="overlay-dead" class="overlay hidden">
+        <div class="panel result">
+          <p class="result-kicker bad">CORE BREACH</p>
+          <h2 id="dead-title">01 · First Light</h2>
+          <div class="result-stats">
+            <div><span>SCORE</span><b id="dead-score">0</b></div>
+            <div><span>BEST COMBO</span><b id="dead-combo">0</b></div>
+          </div>
+          <button id="btn-dead-retry" class="btn primary">TRY AGAIN</button>
+          <button id="btn-dead-quit" class="btn ghost">MENU</button>
+        </div>
+      </div>
+
+      <div id="banner" class="banner hidden">
+        <span id="banner-kicker">LEVEL 01</span>
+        <strong id="banner-name">First Light</strong>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
