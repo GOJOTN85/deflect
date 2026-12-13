@@ -44,7 +44,31 @@ Levelling up:
 - **Touch** — drag anywhere; the shield swings to face your finger
 - **Mouse** — move to aim
 
+- **Tap** — shield bash (quick tap, no drag)
+
 No keyboard controls — it is a one-thumb game.
+
+## Shield combat
+
+Three things, and they answer each other:
+
+**1. Returns follow your aim.** A deflected round leaves at 66% your shield's facing and 34% the
+physical bounce line, so you steer your own firepower by rotating. This is what makes enemies that
+never shoot killable at all — before, a return could only travel back down the exact line it came
+in on, which meant drifters and chargers were immune to fire and had to be tanked with hearts.
+
+**2. Parry.** Anything that touches the arc is shoved back out, takes 1 damage (2 while
+overcharged) and — if it was a charger mid-dash — has its charge cancelled so it must wind up
+again. Chargers can no longer just run you over. 0.75 s per-enemy cooldown so a crowd cannot be
+stunlocked.
+
+**3. Bash (tap).** A short outward slam along the arc. It hits everything in front of the shield
+for 2 (the boss takes 1), knocks the pack back, swats incoming rounds, and interrupts a charge.
+2.8 s cooldown, shown in the HUD, and it feeds the overcharge meter. It is the answer to being
+swarmed and to anything already inside the shield ring, where returns cannot reach.
+
+Boss levels also had a bug where they could never be completed — the win check read `this.boss`
+after the array filter had already set it to null — so `bossKilled` now records it properly.
 
 ## Run it
 
@@ -67,6 +91,7 @@ bun install
 bun run dev             # http://localhost:5173
 bun run typecheck       # tsc --noEmit
 bun run verify          # headless smoke test, 28 assertions (needs chromium)
+bun run test:shield     # shield combat: aim, parry, bash (9 assertions)
 bun run build:portable  # self-contained build in dist-portable/
 ```
 
@@ -78,7 +103,7 @@ Sound starts on your first tap — browsers block audio until then.
 **v1.1** — fixes a black screen on devices: the packaged build now uses relative paths and a
 classic (non-module) bundle, so it no longer depends on the preview server.
 
-A signed APK is committed at [`dist-android/Deflect-1.1.apk`](dist-android/Deflect-1.1.apk).
+A signed APK is committed at [`dist-android/Deflect-1.2.apk`](dist-android/Deflect-1.2.apk).
 
 The build needs no Gradle — just a JDK and an Android SDK:
 

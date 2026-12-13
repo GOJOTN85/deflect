@@ -37,6 +37,8 @@ export interface HudState {
   progress: number;
   bossHp: number;
   bossVisible: boolean;
+  bashCd: number;
+  bashReady: boolean;
   effects: { id: PowerId; t: number; max: number }[];
 }
 
@@ -77,6 +79,7 @@ interface Enemy {
   bossMode: number;
   bossCd: number;
   bossEnraged: boolean;
+  parryCd: number;
 }
 
 interface Pickup {
@@ -98,6 +101,15 @@ const WIDE_SPAN = 1.92;
 const COMBO_WINDOW = 4.0;
 const CHARGE_PER_DEFLECT = 0.05;
 const OVERCHARGE_TIME = 6.5;
+
+// shield combat
+const AIM_BLEND = 0.66;      // how much a deflection follows where you point
+const PARRY_CD = 0.75;       // per-enemy breather so a parry cannot machine-gun
+const BASH_CD = 2.8;         // active ability cooldown
+const BASH_ARC = 0.42;       // extra half-angle the bash sweeps beyond the shield
+const BASH_REACH = 0.26;     // reach beyond the shield, as a fraction of R
+const BASH_DMG = 2;
+const BASH_CHARGE = 0.1;
 
 const POWER_COLOR: Record<PowerId, string> = {
   wide: '#67e8f9',
@@ -157,6 +169,9 @@ export class Game {
   hasPointer = false;
   pointerX = 0;
   pointerY = 0;
+  bashCd = 0;
+  bashAnim = 0;
+  bossKilled = false;
 
   // world
   bullets: Bullet[] = [];
@@ -228,6 +243,9 @@ export class Game {
     this.charge = 0;
     this.overcharge = 0;
     this.hits = 0;
+    this.bashCd = 0;
+    this.bashAnim = 0;
+    this.bossKilled = false;
     this.score = 0;
     this.combo = 0;
     this.maxCombo = 0;
@@ -359,6 +377,8 @@ export class Game {
     if (this.angle > Math.PI) this.angle -= TAU;
     if (this.angle < -Math.PI) this.angle += TAU;
 
+    if (this.bashCd > 0) this.bashCd = Math.max(0, this.bashCd - dt);
+    if (this.bashAnim > 0) this.bashAnim = Math.max(0, this.bashAnim - dt * 3.2);
     if (this.invuln > 0) this.invuln = Math.max(0, this.invuln - dt);
     if (this.shieldFlash > 0) this.shieldFlash = Math.max(0, this.shieldFlash - dt * 4);
     if (this.damageFlash > 0) this.damageFlash = Math.max(0, this.damageFlash - dt * 2.4);
@@ -384,7 +404,7 @@ export class Game {
     // completion
     if (this.clearTimer < 0) {
       const allSpawned = this.waveStates.every((ws) => ws.spawned >= ws.wave.count);
-      const bossDead = !lv.boss || (this.boss !== null && this.boss.dead);
+      const bossDead = !lv.boss || this.bossKilled;
       if (allSpawned && this.enemies.length === 0 && bossDead) {
         this.clearTimer = 0.75;
         this.pulse = 1;
@@ -417,7 +437,7 @@ export class Game {
       fireCd: 1.2, flash: 0, t: 0, rot: 0,
       state: 'enter', stateT: 0, dead: false,
       dashVX: 0, dashVY: 0,
-      bossAng: 0, bossMode: 0, bossCd: 1.5, bossEnraged: false,
+      bossAng: 0, bossMode: 0, bossCd: 1.5, bossEnraged: false, parryCd: 0,
     };
 
     switch (kind) {
@@ -491,10 +511,13 @@ export class Game {
       e.t += dt;
       e.rot += dt * (e.kind === 'spinner' ? 2.2 : 0.7);
       if (e.flash > 0) e.flash = Math.max(0, e.flash - dt * 5);
+      if (e.parryCd > 0) e.parryCd = Math.max(0, e.parryCd - dt);
 
       const dx = this.cx - e.x;
       const dy = this.cy - e.y;
       const d = Math.hypot(dx, dy) || 1;
+
+      this.tryParry(e, d);
 
       if (e.kind === 'boss') {
         this.updateBoss(e, dt, speedBoost);
@@ -665,6 +688,7 @@ export class Game {
   private killEnemy(e: Enemy, scored: boolean) {
     if (e.dead) return;
     e.dead = true;
+    if (e.kind === 'boss') this.bossKilled = true;
     const lv = this.level!;
     this.particles.burst(e.x, e.y, e.kind === 'boss' ? 90 : 16, {
       color: [lv.biome.enemy, '#ffffff', lv.biome.accent],
@@ -783,16 +807,21 @@ export class Game {
     const nx = dx / dd;
     const ny = dy / dd;
 
-    // reflect across the radial normal, then add a tangential nudge so the
-    // shield edge gives the player a little steering control
+    // reflect across the radial normal, then bend the result toward where the
+    // shield points: aiming has to matter, or enemies that never shoot become
+    // unkillable and the whole loop is decided by geometry instead of skill
     const dot = b.vx * nx + b.vy * ny;
     let rx = b.vx - 2 * dot * nx;
     let ry = b.vy - 2 * dot * ny;
 
-    const tangential = angleDiff(angle, this.angle);
-    const nudge = 0.34;
-    rx += Math.cos(angle + Math.PI / 2) * tangential * 160 * nudge;
-    ry += Math.sin(angle + Math.PI / 2) * tangential * 160 * nudge;
+    const bounceLen = Math.hypot(rx, ry) || 1;
+    const ax = Math.cos(this.angle);
+    const ay = Math.sin(this.angle);
+    const mixX = (rx / bounceLen) * (1 - AIM_BLEND) + ax * AIM_BLEND;
+    const mixY = (ry / bounceLen) * (1 - AIM_BLEND) + ay * AIM_BLEND;
+    const mixLen = Math.hypot(mixX, mixY) || 1;
+    rx = (mixX / mixLen) * bounceLen;
+    ry = (mixY / mixLen) * bounceLen;
 
     const over = this.overcharge > 0;
     const speed = Math.hypot(rx, ry) * (over ? 2.05 : 1.48);
@@ -833,6 +862,124 @@ export class Game {
     });
     this.shocks.spawn(hx, hy, this.R * 0.16, rgba(lv.biome.accent2, 0.85), 0.24, 2);
     sfx.deflect(Math.floor(this.combo));
+  }
+
+  /* ---------------- shield combat ---------------- */
+
+  /**
+   * The shield is a wall, not just a mirror: anything that physically touches
+   * the arc gets shoved back out. This is the answer to enemies that never
+   * shoot — drifters walking in, and a charger mid-dash.
+   */
+  private tryParry(e: Enemy, d: number) {
+    if (e.parryCd > 0) return;
+    const reach = this.shieldThick * 0.5 + e.r + 6;
+    if (Math.abs(d - this.shieldR) > reach) return;
+
+    const a = Math.atan2(e.y - this.cy, e.x - this.cx);
+    const span = this.effects.has('wide') ? WIDE_SPAN : BASE_SPAN;
+    if (Math.abs(angleDiff(a, this.angle)) > span / 2) return;
+
+    e.parryCd = PARRY_CD;
+    e.flash = 1;
+    e.hp -= this.overcharge > 0 ? 2 : 1;
+
+    const push = e.kind === 'boss' ? 0 : 26;
+    if (push) {
+      e.x += ((e.x - this.cx) / d) * push;
+      e.y += ((e.y - this.cy) / d) * push;
+    }
+    if (e.kind === 'charger') {
+      // a parried charge is cancelled: it has to wind up all over again
+      e.state = 'hold';
+      e.stateT = 0;
+      e.fireCd = 1.0;
+    }
+
+    this.combo += 1;
+    this.comboTimer = COMBO_WINDOW;
+    this.maxCombo = Math.max(this.maxCombo, Math.floor(this.combo));
+    this.score += Math.round(20 * this.multiplier());
+    this.charge = Math.min(1, this.charge + CHARGE_PER_DEFLECT * 1.6);
+    this.shieldFlash = 1;
+    this.shake.add(e.kind === 'boss' ? 7 : 3, 0.16);
+    this.particles.burst(e.x, e.y, e.kind === 'boss' ? 22 : 12, {
+      color: ['#ffffff', this.level!.biome.accent2],
+      speed: 190, life: 0.4, size: 2.6, dir: a + Math.PI, spread: 1.1,
+    });
+    this.shocks.spawn(e.x, e.y, e.r * 2.4, rgba('#ffffff', 0.75), 0.3, 2);
+    sfx.enemyHit();
+
+    if (e.hp <= 0) this.killEnemy(e, true);
+  }
+
+  /**
+   * Active ability: a short outward slam along the arc. Clears every enemy and
+   * round in front of the shield, interrupts a charging enemy and knocks the
+   * pack back. Contact-scaled — the boss takes one hit, chaff dies.
+   */
+  shieldBash(): boolean {
+    if (this.mode !== 'playing' || this.bashCd > 0) return false;
+    this.bashCd = BASH_CD;
+    this.bashAnim = 1;
+
+    const lv = this.level!;
+    const span = this.effects.has('wide') ? WIDE_SPAN : BASE_SPAN;
+    const half = span / 2 + BASH_ARC;
+    const reach = this.shieldR + this.R * BASH_REACH;
+    let hits = 0;
+
+    for (const e of this.enemies) {
+      if (e.dead) continue;
+      const d = Math.hypot(e.x - this.cx, e.y - this.cy) || 1;
+      if (d - e.r > reach) continue;
+      const a = Math.atan2(e.y - this.cy, e.x - this.cx);
+      if (Math.abs(angleDiff(a, this.angle)) > half) continue;
+
+      hits++;
+      e.flash = 1;
+      e.parryCd = PARRY_CD;
+      e.hp -= e.kind === 'boss' ? 1 : BASH_DMG;
+      if (e.kind !== 'boss') {
+        e.x += ((e.x - this.cx) / d) * 46;
+        e.y += ((e.y - this.cy) / d) * 46;
+      }
+      if (e.kind === 'charger') {
+        e.state = 'hold';
+        e.stateT = 0;
+        e.fireCd = 1.2;
+      }
+      this.particles.burst(e.x, e.y, 14, {
+        color: ['#ffffff', lv.biome.accent2], speed: 240, life: 0.4, size: 3,
+        dir: a, spread: 0.9,
+      });
+      if (e.hp <= 0) this.killEnemy(e, true);
+    }
+
+    // it swats incoming fire too, so it doubles as a panic button
+    for (const b of this.bullets) {
+      if (!b.hostile) continue;
+      const d = Math.hypot(b.x - this.cx, b.y - this.cy);
+      if (d > reach) continue;
+      const a = Math.atan2(b.y - this.cy, b.x - this.cx);
+      if (Math.abs(angleDiff(a, this.angle)) > half) continue;
+      this.deflect(b, b.x, b.y, a);
+    }
+
+    const sx = this.cx + Math.cos(this.angle) * this.shieldR;
+    const sy = this.cy + Math.sin(this.angle) * this.shieldR;
+    this.shocks.spawn(sx, sy, this.R * 0.5, rgba(lv.biome.accent2, 0.95), 0.4, 4);
+    this.particles.burst(sx, sy, 18, {
+      color: [lv.biome.accent2, '#ffffff'], speed: 300, life: 0.34, size: 2.8,
+      dir: this.angle, spread: 1.0,
+    });
+    this.shake.add(5, 0.2);
+    this.charge = Math.min(1, this.charge + BASH_CHARGE);
+    sfx.bash();
+    if (hits) {
+      this.floaters.spawn(this.cx, this.cy - this.coreR - 34, `BASH ×${hits}`, lv.biome.accent2, 15);
+    }
+    return true;
   }
 
   /* ---------------- damaging ---------------- */
@@ -998,6 +1145,8 @@ export class Game {
       progress: spawned / total,
       bossHp: this.boss ? Math.max(0, this.boss.hp / this.boss.maxHp) : 0,
       bossVisible: !!this.boss,
+      bashCd: this.bashCd,
+      bashReady: this.bashCd <= 0,
       effects,
     };
   }
@@ -1170,6 +1319,22 @@ export class Game {
 
     ctx.save();
     ctx.lineCap = 'round';
+
+    // bash sweep: a bright arc thrown outward along the shield for a moment
+    if (this.bashAnim > 0) {
+      const k = this.bashAnim;
+      const reach = this.shieldR + this.R * BASH_REACH * (1 - k * 0.35);
+      const half = span / 2 + BASH_ARC;
+      ctx.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < 3; i++) {
+        const r = this.shieldR + (reach - this.shieldR) * (i / 3 + k * 0.34);
+        ctx.beginPath();
+        ctx.arc(this.cx, this.cy, r, this.angle - half, this.angle + half);
+        ctx.strokeStyle = rgba(biome.accent2, 0.5 * k);
+        ctx.lineWidth = this.shieldThick * (1.9 - i * 0.4);
+        ctx.stroke();
+      }
+    }
 
     for (const base of arcs) {
       const a0 = base - span / 2;

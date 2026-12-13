@@ -120,6 +120,11 @@ export class Sfx {
     this.noise(0.24, 0.22, 200, 2600);
   }
 
+  bash() {
+    this.tone(96, 0.22, 'square', 0.16, 48);
+    this.noise(0.26, 0.18, 300, 3200);
+  }
+
   nova() {
     this.tone(140, 0.6, 'sine', 0.24, 900);
     this.noise(0.5, 0.2, 500, 9000);

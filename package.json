@@ -1,7 +1,7 @@
 {
   "name": "deflect",
   "private": true,
-  "version": "1.1.0",
+  "version": "1.2.0",
   "type": "module",
   "description": "DEFLECT \u2014 a one-thumb neon arena defense game. Rotate your shield, bat incoming fire back into the swarm. 60 levels, 5 biomes, boss fights.",
   "scripts": {
@@ -13,7 +13,8 @@
     "icons": "bash scripts/make-icon.sh",
     "apk": "bash android/build-apk.sh",
     "build:portable": "bun scripts/build-portable.mjs",
-    "bundle": "bun scripts/bundle-dist.mjs"
+    "bundle": "bun scripts/bundle-dist.mjs",
+    "test:shield": "bun scripts/test-shield.mjs"
   },
   "author": "Gojo",
   "dependencies": {},

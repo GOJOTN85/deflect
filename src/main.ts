@@ -220,6 +220,8 @@ const heartsEl = el('hearts');
 const progressEl = el('hud-progress');
 const chargeEl = el('hud-charge');
 const chargeWrap = el('hud-charge-wrap');
+const bashPill = el('hud-bash');
+const bashFill = el('hud-bash-fill');
 const bossBar = el('boss-bar');
 const bossFill = el('boss-fill');
 const chipsEl = el('effect-chips');
@@ -284,6 +286,8 @@ function updateHud() {
   }
   chargeEl.style.width = `${(h.charge * 100).toFixed(1)}%`;
   chargeWrap.classList.toggle('full', h.overcharged);
+  bashFill.style.width = `${((1 - h.bashCd / 2.8) * 100).toFixed(1)}%`;
+  bashPill.classList.toggle('ready', h.bashReady);
 }
 
 /* ---------------------------------------------------------------- */
@@ -353,17 +357,30 @@ function pointerPos(e: PointerEvent) {
   return { x: e.clientX - rect.left, y: e.clientY - rect.top };
 }
 
+// A quick tap (no drag) fires the shield bash; a drag still just aims.
+let tapAt = 0;
+let tapX = 0;
+let tapY = 0;
+let tapMoved = false;
+const TAP_MS = 280;
+const TAP_SLOP = 16;
+
 canvas.addEventListener('pointerdown', (e) => {
   sfx.resume();
   if (e.pointerType === 'touch' || e.buttons === 1) {
     const p = pointerPos(e);
     game.pointerDown(p.x, p.y);
     canvas.setPointerCapture?.(e.pointerId);
+    tapAt = performance.now();
+    tapX = p.x;
+    tapY = p.y;
+    tapMoved = false;
   }
 });
 
 canvas.addEventListener('pointermove', (e) => {
   const p = pointerPos(e);
+  if (tapAt && Math.hypot(p.x - tapX, p.y - tapY) > TAP_SLOP) tapMoved = true;
   if (e.pointerType === 'mouse' && !game.hasPointer) {
     // desktop: the shield follows the mouse without needing a held button
     game.hasPointer = true;
@@ -374,11 +391,16 @@ canvas.addEventListener('pointermove', (e) => {
 });
 
 canvas.addEventListener('pointerup', (e) => {
+  if (tapAt && !tapMoved && performance.now() - tapAt < TAP_MS) game.shieldBash();
+  tapAt = 0;
   if (e.pointerType === 'mouse') return;
   game.pointerUp();
 });
 
-canvas.addEventListener('pointercancel', () => game.pointerUp());
+canvas.addEventListener('pointercancel', () => {
+  tapAt = 0;
+  game.pointerUp();
+});
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
 /* ---------------------------------------------------------------- */

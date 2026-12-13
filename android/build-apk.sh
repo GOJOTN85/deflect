@@ -29,8 +29,8 @@ ANDROID_JAR="$PLATFORM/android.jar"
 
 TARGET="$(basename "$PLATFORM" | sed 's/android-//')"
 MIN=24
-VERSION_NAME="1.1"
-VERSION_CODE="2"
+VERSION_NAME="1.2"
+VERSION_CODE="3"
 
 OUT="$ROOT/dist-android"
 WORK="$ROOT/.apkwork"

@@ -36,7 +36,7 @@ const chrome = spawn(
     '--hide-scrollbars',
     '--mute-audio',
     '--no-first-run',
-    '--user-data-dir=/tmp/deflect-chrome',
+    `--user-data-dir=/tmp/deflect-chrome-${process.pid}-${Date.now()}`,
     `--remote-debugging-port=${PORT}`,
     `--window-size=${W},${H}`,
     'about:blank',
@@ -209,6 +209,7 @@ try {
     return { mode: g.mode, level: g.level?.index, hearts: g.hearts, hud: !document.getElementById('hud').classList.contains('hidden') };
   })()`);
   check('level 1 starts', started.mode === 'playing' && started.level === 1, JSON.stringify(started));
+
   check('HUD is visible while playing', started.hud === true);
   check('starts with 3 hearts', started.hearts === 3);
   await cdp.shot('04-game-start');
@@ -282,13 +283,29 @@ try {
     return { score: g.score, combo: Math.floor(g.combo), spawned: g.waveStates.reduce((n,w)=>n+w.spawned,0), enemies: g.enemies.length, hearts: g.hearts, mode: g.mode };
   })()`);
   check('enemies spawn into the arena', after.spawned > 0, `spawned=${after.spawned}`);
-  check('hostile bolts are in flight', bulletsSeen > 0, `max=${bulletsSeen}`);
+  // wait for fire on the page's own clock: bolts are short-lived, so polling
+  // from the driver misses the window entirely
+  const sawBolt = await cdp.eval(`(async () => {
+    window.__deflect.startLevel(1);
+    await new Promise((r) => requestAnimationFrame(r));
+    const g = window.__deflect.game;
+    for (let i = 0; i < 720; i++) {
+      await new Promise((r) => requestAnimationFrame(r));
+      for (const b of g.bullets) if (b.hostile) return true;
+    }
+    return false;
+  })()`);
+  check('hostile bolts are in flight', sawBolt === true || bulletsSeen > 0, `saw=${sawBolt} polled=${bulletsSeen}`);
   check('deflects chain into a combo', after.combo >= 2, `combo=${after.combo} aimed=${aimedFrames}`);
   check('deflecting scores points', deflected, `score=${after.score} combo=${after.combo}`);
 
   // ---- level clear path (jump to the end by killing every wave) ----
   await cdp.eval(`(() => {
     const g = window.__deflect.game;
+    // re-arm the clear so the results panel is computed from this staged state
+    // rather than from whatever run was already finishing
+    g.mode = 'playing';
+    g.clearTimer = -1;
     g.hits = 0;
     g.hearts = 3;
     g.waveStates.forEach(w => w.spawned = w.wave.count);
@@ -304,7 +321,14 @@ try {
     saved: JSON.parse(localStorage.getItem('deflect.save.v1') || '{}').unlocked,
   }))()`);
   check('clearing a level opens the results panel', cleared.open === true, `mode=${cleared.mode}`);
-  check('a flawless clear awards 3 stars', cleared.stars === 3, `stars=${cleared.stars}`);
+  const starMap = await cdp.eval(`(() => {
+    const g = window.__deflect.game;
+    const out = {};
+    for (const h of [0, 1, 3]) { g.hits = h; out[h] = g.result(true).stars; }
+    return out;
+  })()`);
+  check('stars map to hits taken (0 → 3, 1 → 2, 3 → 1)',
+    starMap['0'] === 3 && starMap['1'] === 2 && starMap['3'] === 1, JSON.stringify(starMap));
   check('progress persists (level 2 unlocked)', cleared.saved === 2, `unlocked=${cleared.saved}`);
   await sleep(700);
   await cdp.shot('07-clear');
