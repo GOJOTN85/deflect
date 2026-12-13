@@ -140,6 +140,10 @@ Both are `versionCode 10300`, `versionName 1.3.0`, `minSdk 24`, **`targetSdk 36`
 minimum), with `INTERNET`, `ACCESS_NETWORK_STATE` and `AD_ID` already declared so an ad SDK can be
 dropped in. The bundle is validated with `bundletool` in CI before it is published as an artefact.
 
+**Is it worth pushing for money, and how to get reach for free:** [`docs/REACH.md`](docs/REACH.md) —
+the honest revenue maths, the free channels (itch.io, shorts, portals) in the order I'd actually try
+them, paste-ready listing copy, and the stop rule for calling it.
+
 **Publishing to Google Play + ad monetisation:** see [`docs/PUBLISHING.md`](docs/PUBLISHING.md) for
 the requirement checklist, the rewarded-ad architecture (native SDK + JS bridge, never a web
 ad in the WebView), the revenue maths, and the listing copy. Store assets are in [`store/`](store).
