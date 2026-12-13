@@ -785,6 +785,48 @@ body {
   }
 }
 
+/* ── boot failure panel ── */
+
+.crash {
+  position: absolute;
+  inset: 0;
+  z-index: 900;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 28px;
+  text-align: center;
+  background: #05060d;
+}
+
+.crash h2 {
+  font-size: 14px;
+  letter-spacing: 0.3em;
+  font-weight: 900;
+  color: var(--danger);
+}
+
+.crash p {
+  font-size: 12.5px;
+  line-height: 1.6;
+  max-width: 34ch;
+  color: rgba(238, 242, 255, 0.75);
+  word-break: break-word;
+}
+
+.crash .crash-hint {
+  font-size: 11px;
+  color: rgba(238, 242, 255, 0.42);
+  margin-top: 6px;
+}
+
+.crash code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--accent2);
+}
+
 /* ── desktop framing ── */
 
 @media (min-width: 900px) and (min-height: 640px) {

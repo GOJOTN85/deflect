@@ -43,27 +43,42 @@ Levelling up:
 
 - **Touch** — drag anywhere; the shield swings to face your finger
 - **Mouse** — move to aim
-- **Keyboard** — `←` `→` steer, `Esc` pause
+
+No keyboard controls — it is a one-thumb game.
 
 ## Run it
 
+**No install, no server:** open `dist-portable/index.html` from this folder in any browser.
+
+From source:
+
 ```bash
 bun install
-bun run dev        # http://localhost:5173
-bun run typecheck  # tsc --noEmit
-bun run verify     # headless smoke test (needs chromium)
+bun run dev             # http://localhost:5173
+bun run typecheck       # tsc --noEmit
+bun run verify          # headless smoke test, 28 assertions (needs chromium)
+bun run build:portable  # self-contained build in dist-portable/
 ```
+
+Sound starts on your first tap — browsers block audio until then.
 
 <a id="android-build"></a>
 ## Android build
 
-A signed APK is committed at [`dist-android/Deflect-1.0.apk`](dist-android/Deflect-1.0.apk).
+**v1.1** — fixes a black screen on devices: the packaged build now uses relative paths and a
+classic (non-module) bundle, so it no longer depends on the preview server.
+
+A signed APK is committed at [`dist-android/Deflect-1.1.apk`](dist-android/Deflect-1.1.apk).
 
 The build needs no Gradle — just a JDK and an Android SDK:
 
 ```bash
 ANDROID_HOME=/path/to/sdk bash android/build-apk.sh
 ```
+
+The APK bundles [`dist-portable/`](dist-portable) — a relative-path, ES2017, non-module build
+produced by `bun scripts/build-portable.mjs`. The preview server's own build uses absolute
+`/p/<projectId>/` URLs, which 404 inside a WebView, so packaging must never use it.
 
 It rasterises the launcher icon for every density, compiles the resources with `aapt2`, dexes the
 single activity with `d8`, and signs the result with `apksigner`. Package `ai.shogo.deflect`,
@@ -91,6 +106,7 @@ src/
     audio.ts           procedural WebAudio sound (no asset files)
     save.ts            localStorage progression
     util.ts            math + colour helpers
+vite.config.portable.ts  relative-path build for the APK / offline ZIP
 android/               Gradle-free APK build
 artwork/icon.svg       launcher icon source
 scripts/smoke.mjs      headless CDP smoke test (28 assertions)

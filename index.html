@@ -11,6 +11,30 @@
     <link rel="apple-touch-icon" href="./favicon.svg" />
     <meta name="description" content="DEFLECT — neon arena defense. Rotate your shield, bat incoming fire back into the swarm." />
     <title>DEFLECT · Neon Aegis</title>
+    <script>
+      /* Boot guard: if the bundle never runs, say so instead of showing a black
+         screen. Also covers opening index.html straight off the filesystem. */
+      window.__bootFail = function (msg) {
+        var box = document.getElementById('crash');
+        var txt = document.getElementById('crash-msg');
+        if (!box || !txt) return;
+        txt.textContent = String(msg).slice(0, 700);
+        box.classList.remove('hidden');
+      };
+      window.addEventListener('error', function (e) {
+        var src = (e.filename || '').split('/').pop();
+        window.__bootFail(e.message + (src ? '  (' + src + ':' + e.lineno + ')' : ''));
+      });
+      window.addEventListener('unhandledrejection', function (e) {
+        var r = e.reason;
+        window.__bootFail('Promise: ' + (r && r.message ? r.message : r));
+      });
+      setTimeout(function () {
+        if (!window.__deflect) {
+          window.__bootFail('The game script did not start. JavaScript may be disabled, or the files were opened in a way this browser blocks.');
+        }
+      }, 7000);
+    </script>
   </head>
   <body>
     <div id="app">
@@ -122,7 +146,7 @@
               <p>Clear a level without taking damage for three stars. 60 levels, five biomes, a boss every ten.</p>
             </div>
           </div>
-          <p class="help-note">Desktop: move the mouse to aim, ← → to steer, Esc to pause.</p>
+          <p class="help-note">Drag anywhere on the arena. That's the whole control scheme.</p>
         </div>
       </section>
 
@@ -170,6 +194,15 @@
       <div id="banner" class="banner hidden">
         <span id="banner-kicker">LEVEL 01</span>
         <strong id="banner-name">First Light</strong>
+      </div>
+
+      <div id="crash" class="crash hidden">
+        <h2>IT DIDN'T START</h2>
+        <p id="crash-msg">Unknown error.</p>
+        <p class="crash-hint">
+          On Android, install the APK rather than opening a file. In a browser, serve the folder
+          over http — opening <code>index.html</code> straight from a ZIP is blocked by the browser.
+        </p>
       </div>
     </div>
 

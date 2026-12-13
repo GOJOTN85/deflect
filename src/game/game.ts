@@ -157,7 +157,6 @@ export class Game {
   hasPointer = false;
   pointerX = 0;
   pointerY = 0;
-  keyDir = 0;
 
   // world
   bullets: Bullet[] = [];
@@ -305,10 +304,6 @@ export class Game {
     this.targetAngle = Math.atan2(dy, dx);
   }
 
-  setKey(dir: number) {
-    this.keyDir = dir;
-  }
-
   /* ---------------- update ---------------- */
 
   update(dt: number) {
@@ -358,9 +353,6 @@ export class Game {
 
     // shield aim
     const span = this.effects.has('wide') ? WIDE_SPAN : BASE_SPAN;
-    if (this.keyDir !== 0) {
-      this.targetAngle += this.keyDir * 4.6 * dt;
-    }
     const maxStep = (18 + this.pulse * 20) * dt;
     const diff = angleDiff(this.targetAngle, this.angle);
     this.angle += clamp(diff, -maxStep, maxStep);

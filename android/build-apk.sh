@@ -29,8 +29,8 @@ ANDROID_JAR="$PLATFORM/android.jar"
 
 TARGET="$(basename "$PLATFORM" | sed 's/android-//')"
 MIN=24
-VERSION_NAME="1.0"
-VERSION_CODE="1"
+VERSION_NAME="1.1"
+VERSION_CODE="2"
 
 OUT="$ROOT/dist-android"
 WORK="$ROOT/.apkwork"
@@ -42,14 +42,13 @@ if [ ! -f "$SRC/res/mipmap-xxxhdpi/ic_launcher.png" ]; then
   bash "$ROOT/scripts/make-icon.sh" > /dev/null
 fi
 
-echo "› 2/5  web build"
+echo "› 2/5  portable web build"
 cd "$ROOT"
-# The runtime keeps dist/ rebuilt in watch mode; only build here if it is absent.
-if [ ! -f "$ROOT/dist/index.html" ]; then
-  bun run build > /dev/null
-fi
-test -f "$ROOT/dist/index.html" || { echo "✗ dist/index.html missing"; exit 1; }
-cp -R "$ROOT/dist/." "$WORK/assets/"
+# The preview runtime builds with base=/p/<projectId>/, which 404s inside a
+# WebView. This produces a self-contained relative-path bundle instead.
+bun scripts/build-portable.mjs
+test -f "$ROOT/dist-portable/index.html" || { echo "✗ dist-portable/index.html missing"; exit 1; }
+cp -R "$ROOT/dist-portable/." "$WORK/assets/"
 rm -f "$WORK/assets"/*.apk
 
 echo "› 3/5  resources + manifest"

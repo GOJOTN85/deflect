@@ -381,20 +381,6 @@ canvas.addEventListener('pointerup', (e) => {
 canvas.addEventListener('pointercancel', () => game.pointerUp());
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
-window.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') {
-    if (game.mode === 'playing') pauseGame();
-    else if (game.mode === 'paused') resumeGame();
-    return;
-  }
-  if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') game.setKey(-1);
-  if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') game.setKey(1);
-});
-
-window.addEventListener('keyup', (e) => {
-  if (['ArrowLeft', 'ArrowRight', 'a', 'A', 'd', 'D'].includes(e.key)) game.setKey(0);
-});
-
 /* ---------------------------------------------------------------- */
 /*  pause                                                            */
 /* ---------------------------------------------------------------- */
