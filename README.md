@@ -48,7 +48,17 @@ No keyboard controls — it is a one-thumb game.
 
 ## Run it
 
-**No install, no server:** open `dist-portable/index.html` from this folder in any browser.
+**Just play it:** [`release/deflect-1.1.html`](release/deflect-1.1.html) is the whole game in a single
+file — download and double-click, no server, no folder of assets.
+
+**Or:** open `dist-portable/index.html` (relative-path build, also works offline).
+
+Build those two artefacts with:
+
+```bash
+bun scripts/build-portable.mjs   # → dist-portable/
+bun scripts/bundle-dist.mjs      # → release/deflect-1.1.html + release/Deflect-1.1-play.zip
+```
 
 From source:
 
@@ -107,6 +117,7 @@ src/
     save.ts            localStorage progression
     util.ts            math + colour helpers
 vite.config.portable.ts  relative-path build for the APK / offline ZIP
+scripts/build-portable.mjs, scripts/bundle-dist.mjs  packaging
 android/               Gradle-free APK build
 artwork/icon.svg       launcher icon source
 scripts/smoke.mjs      headless CDP smoke test (28 assertions)

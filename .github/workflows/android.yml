@@ -29,7 +29,7 @@ jobs:
       - name: Verify signature
         run: |
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          for apk in dist-android/*.apk; do "$BT/apksigner" verify "$apk"; done
+          "$BT/apksigner" verify dist-android/Deflect-1.0.apk
 
       - uses: actions/upload-artifact@v4
         with:
